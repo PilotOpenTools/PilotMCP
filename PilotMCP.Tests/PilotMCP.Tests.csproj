@@ -30,6 +30,8 @@
     <Compile Include="..\Infrastructure\ReconnectingProxy.cs" Link="Linked\ReconnectingProxy.cs" />
     <Compile Include="..\Infrastructure\QueryHelpers.cs" Link="Linked\QueryHelpers.cs" />
     <Compile Include="..\Infrastructure\MessageHelpers.cs" Link="Linked\MessageHelpers.cs" />
+    <Compile Include="..\Infrastructure\EzRagClient.cs" Link="Linked\EzRagClient.cs" />
+    <Compile Include="..\Infrastructure\KnowledgeBaseNames.cs" Link="Linked\KnowledgeBaseNames.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -4,6 +4,8 @@
   href: getting-started.md
 - name: Конфигурация
   href: configuration.md
+- name: База знаний EzRag
+  href: knowledge-base.md
 - name: Замечания
   href: annotations.md
 - name: Инструменты

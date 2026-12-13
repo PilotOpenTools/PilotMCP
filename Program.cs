@@ -30,6 +30,13 @@ bool isReadOnly = string.Equals(readonlyStr, "true", StringComparison.OrdinalIgn
                 || readonlyStr == "1";
 connection.IsReadOnly = isReadOnly;
 
+// База знаний EzRag (необязательно): EZRAG_URL + EZRAG_KEY. Без обеих переменных инструменты KnowledgeBase* не регистрируются.
+var ezrag = EzRagSettings.FromEnvironment(out var ezragProblem);
+if (ezragProblem != null)
+    Console.Error.WriteLine($"[PilotMCP] База знаний EzRag отключена: {ezragProblem}");
+if (ezrag != null)
+    builder.Services.AddSingleton(new EzRagClient(ezrag));
+
 var serverInstructions = isReadOnly
     ? "РЕЖИМ ТОЛЬКО ЧТЕНИЯ АКТИВЕН (PILOT_READONLY=true). " +
       "Все операции записи, создания, удаления и изменения данных заблокированы. " +
@@ -37,13 +44,20 @@ var serverInstructions = isReadOnly
       "Если пользователь просит что-то изменить/создать/удалить — сообщи ему, что сервер работает в режиме только чтения " +
       "и попроси отключить PILOT_READONLY для выполнения операций записи."
     : null;
+if (ezrag != null)
+    serverInstructions += (serverInstructions == null ? "" : "\n\n") +
+        "База знаний EzRag подключена: KnowledgeBaseIndexObject кладёт файлы объектов Pilot в базу, KnowledgeBaseStatus показывает, как они " +
+        "проиндексировались, KnowledgeBaseRemoveObject убирает. Файл в базе называется pilot/<GUID объекта>/<файл>: GUID годится для GetObject. " +
+        "Искать по базе нужно через MCP-сервер самого EzRag (инструменты search, read_file, get_image), он подключается отдельно.";
 
-builder.Services.AddMcpServer(options =>
+var mcp = builder.Services.AddMcpServer(options =>
     {
         options.ServerInstructions = serverInstructions;
     })
     .WithStdioServerTransport()
     .WithToolsFromAssembly();
+if (ezrag != null)
+    mcp.WithTools<KnowledgeBaseTools>();
 
 if (!string.IsNullOrEmpty(serverUrl) && !string.IsNullOrEmpty(login) && !string.IsNullOrEmpty(password))
 {
