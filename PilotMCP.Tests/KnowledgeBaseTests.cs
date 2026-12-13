@@ -117,7 +117,7 @@ public class KnowledgeBaseTests
     private sealed class Unreachable : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            throw new HttpRequestException("Connection refused", new System.Net.Sockets.SocketException(111));
+            throw new HttpRequestException("The request failed", new IOException("Connection refused"));
     }
 
     private static EzRagClient Client(HttpMessageHandler handler, string url = "http://rag:8765/mcp") =>
