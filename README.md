@@ -54,6 +54,8 @@ Workflow [`release.yml`](.github/workflows/release.yml) прогоняет unit-
 | `PILOT_READONLY`     | Режим только чтения: `true` или `1`. Блокирует все операции записи.        | нет          |
 | `PILOT_ADMIN_LOGIN`  | Логин администратора сервера — для инструментов редактирования метаданных (автоматизации, типы, состояния). Если не задан, используется `PILOT_LOGIN`. | нет |
 | `PILOT_ADMIN_PASSWORD` | Пароль администратора сервера                                            | нет          |
+| `EZRAG_URL`          | Адрес сервера базы знаний [EzRag](https://github.com/mahach666/EzRag), например `http://localhost:8765`. Вместе с `EZRAG_KEY` включает инструменты `KnowledgeBase*` | нет          |
+| `EZRAG_KEY`          | Ключ доступа EzRag (вкладка «Подключение» его страницы)                    | нет          |
 
 
 
@@ -87,7 +89,7 @@ Workflow [`release.yml`](.github/workflows/release.yml) прогоняет unit-
 
 При `PILOT_READONLY=true` сервер сообщает модели об ограничениях через системный промпт при инициализации. Модель не будет пытаться выполнять операции записи и сразу сообщит пользователю об ограничении.
 
-Заблокированы: `CreateObject`, `SetAttribute`, `DeleteObject`, `RestoreObject`, `MoveObject`, `LockObject`, `UnlockObject`, `FreezeObject`, `UnfreezeObject`, `MakeSecret`, `MakePublic`, `DeleteFile`, `SetUserState`, `Subscribe`, `Unsubscribe`, `AnnotateText`, `CreateAnnotation`, `CreateMarkupAnnotation`, `SendMessage`, `EditMessage`, `ReplyMessage`, `CreateChat`, `UploadFile`, `InvokeCommand`, `CreateLink`, `DeleteRelation`, `AddAccessRecord`, `RemoveAllAccessRecords`, `UpdatePerson`, `ChangeSettings`, `CreateReport`, `UpdateReport`, `CreateTask`, `CreateWorkflow`, `AddSignatureRequest`, `CreateAutomationConfig`, `UpdateAutomationConfig`, `DeleteAutomationConfig`, `CreateType`, `UpdateType`, `DeleteType`, `AddTypeChildren`, `AddTypeAttribute`, `UpdateTypeAttribute`, `DeleteTypeAttribute`, `CreateUserState`, `UpdateUserState`, `DeleteUserState`, `CreateStateMachine`, `UpdateStateMachine`, `DeleteStateMachine`, `CreatePerson`, `UpdatePersonAdmin`, `DeletePerson`, `CreateOrgUnit`, `UpdateOrgUnit`, `DeleteOrgUnit`, `MoveOrgUnits`, `SetPersonOnPosition`, `RemovePersonFromPosition`.
+Заблокированы: `CreateObject`, `SetAttribute`, `DeleteObject`, `RestoreObject`, `MoveObject`, `LockObject`, `UnlockObject`, `FreezeObject`, `UnfreezeObject`, `MakeSecret`, `MakePublic`, `DeleteFile`, `SetUserState`, `Subscribe`, `Unsubscribe`, `AnnotateText`, `CreateAnnotation`, `CreateMarkupAnnotation`, `SendMessage`, `EditMessage`, `ReplyMessage`, `CreateChat`, `UploadFile`, `InvokeCommand`, `CreateLink`, `DeleteRelation`, `AddAccessRecord`, `RemoveAllAccessRecords`, `UpdatePerson`, `ChangeSettings`, `CreateReport`, `UpdateReport`, `CreateTask`, `CreateWorkflow`, `AddSignatureRequest`, `CreateAutomationConfig`, `UpdateAutomationConfig`, `DeleteAutomationConfig`, `CreateType`, `UpdateType`, `DeleteType`, `AddTypeChildren`, `AddTypeAttribute`, `UpdateTypeAttribute`, `DeleteTypeAttribute`, `CreateUserState`, `UpdateUserState`, `DeleteUserState`, `CreateStateMachine`, `UpdateStateMachine`, `DeleteStateMachine`, `CreatePerson`, `UpdatePersonAdmin`, `DeletePerson`, `CreateOrgUnit`, `UpdateOrgUnit`, `DeleteOrgUnit`, `MoveOrgUnits`, `SetPersonOnPosition`, `RemovePersonFromPosition`, `KnowledgeBaseIndexObject`, `KnowledgeBaseRemoveObject`.
 
 ---
 
@@ -370,6 +372,16 @@ ExportCsv("tmp/filter_x.jsonl", "C:/result/docs.csv", "name,typeName,created")
 | --------------------- | -------------------------------------------- |
 | `AddSignatureRequest` | Добавить запрос на подпись к файлу в объекте (имя файла не найдено — ошибка) |
 
+
+### База знаний EzRag (необязательно)
+
+Если заданы `EZRAG_URL` и `EZRAG_KEY`, появляются три инструмента, которые кладут файлы Pilot в базу знаний [EzRag](https://github.com/mahach666/EzRag) и убирают их оттуда. Без этих переменных инструментов нет. Искать по базе PilotMCP не умеет и не должен: подключите MCP-сервер самого EzRag (`http://localhost:8765/mcp`, ключ в заголовке `Authorization: Bearer …`) рядом с PilotMCP, и модель получит `search`, `read_file`, `list_files`, `get_image` от EzRag и инструменты Pilot от PilotMCP. Подробности и пример настройки: [docs/knowledge-base.md](docs/knowledge-base.md).
+
+| Инструмент                  | Описание                                                                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `KnowledgeBaseIndexObject`  | Положить файлы объекта (с `recursive` и вложенных) в базу и запустить индексацию. Файл в базе: `pilot/<GUID объекта>/<файл>`. Уже загруженное с тем же размером пропускается. Блокируется `PILOT_READONLY` |
+| `KnowledgeBaseStatus`       | Состояние файлов Pilot в базе (indexed, queued, error, unsupported), число фрагментов; объекты, которых уже нет в Pilot, помечены |
+| `KnowledgeBaseRemoveObject` | Убрать файлы объекта из базы (в Pilot ничего не меняется). Блокируется `PILOT_READONLY`                    |
 
 ### Прочее
 

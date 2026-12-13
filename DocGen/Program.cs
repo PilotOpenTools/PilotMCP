@@ -37,12 +37,14 @@ var groupMap = new (string Class, string Slug, string Title)[]
     ("TaskTools", "tasks", "Задачи"),
     ("SignatureTools", "signatures", "Подписи"),
     ("CommandTools", "commands", "Команды сервера"),
+    ("KnowledgeBaseTools", "knowledgebase", "База знаний EzRag (при заданных EZRAG_URL и EZRAG_KEY)"),
 };
 
 var writeTools = FindWriteTools(Path.Combine(root, "Tools"));
 
 var tools = new List<Tool>();
-foreach (var type in typeof(PilotConnection).Assembly.GetTypes().Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() != null))
+// KnowledgeBaseTools без [McpServerToolType]: Program.cs регистрирует его только при заданных EZRAG_URL и EZRAG_KEY
+foreach (var type in typeof(PilotConnection).Assembly.GetTypes().Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() != null || t == typeof(KnowledgeBaseTools)))
 {
     var (slug, title) = groupMap.Where(g => g.Class == type.Name).Select(g => (g.Slug, g.Title)).FirstOrDefault();
     if (slug == null) (slug, title) = (type.Name.ToLowerInvariant(), type.Name);
