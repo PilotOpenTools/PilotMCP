@@ -32,6 +32,7 @@
     <Compile Include="..\Infrastructure\MessageHelpers.cs" Link="Linked\MessageHelpers.cs" />
     <Compile Include="..\Infrastructure\EzRagClient.cs" Link="Linked\EzRagClient.cs" />
     <Compile Include="..\Infrastructure\KnowledgeBaseNames.cs" Link="Linked\KnowledgeBaseNames.cs" />
+    <Compile Include="..\Infrastructure\KnowledgeBaseInstructions.cs" Link="Linked\KnowledgeBaseInstructions.cs" />
   </ItemGroup>
 
   <ItemGroup>
