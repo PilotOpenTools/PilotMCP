@@ -45,10 +45,25 @@ var serverInstructions = isReadOnly
       "и попроси отключить PILOT_READONLY для выполнения операций записи."
     : null;
 if (ezrag != null)
-    serverInstructions += (serverInstructions == null ? "" : "\n\n") +
-        "База знаний EzRag подключена: KnowledgeBaseIndexObject кладёт файлы объектов Pilot в базу, KnowledgeBaseStatus показывает, как они " +
-        "проиндексировались, KnowledgeBaseRemoveObject убирает. Файл в базе называется pilot/<GUID объекта>/<файл>: GUID годится для GetObject. " +
-        "Искать по базе нужно через MCP-сервер самого EzRag (инструменты search, read_file, get_image), он подключается отдельно.";
+{
+    // Правила организации из базы кладём в инструкции сразу: модель должна знать их до первого действия. Не вышло — не беда:
+    // инструкции просят её вызвать get_rules у EzRag, а сам PilotMCP продолжает работать.
+    EzRagRules? rules = null;
+    try
+    {
+        using var rulesClient = new EzRagClient(ezrag, new HttpClient { Timeout = TimeSpan.FromSeconds(8) });
+        rules = await rulesClient.GetRulesAsync(KnowledgeBaseInstructions.RulesBudget);
+        Console.Error.WriteLine(rules.HasRules
+            ? $"[PilotMCP] Правила организации из EzRag: файлов {rules.Count}{(rules.Truncated ? ", не все поместились" : "")}."
+            : "[PilotMCP] В EzRag нет правил организации.");
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"[PilotMCP] Правила организации из EzRag не загружены: {ex.Message}");
+    }
+
+    serverInstructions += (serverInstructions == null ? "" : "\n\n") + KnowledgeBaseInstructions.Build(rules);
+}
 
 var mcp = builder.Services.AddMcpServer(options =>
     {

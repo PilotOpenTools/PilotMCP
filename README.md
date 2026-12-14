@@ -375,7 +375,7 @@ ExportCsv("tmp/filter_x.jsonl", "C:/result/docs.csv", "name,typeName,created")
 
 ### База знаний EzRag (необязательно)
 
-Если заданы `EZRAG_URL` и `EZRAG_KEY`, появляются три инструмента, которые кладут файлы Pilot в базу знаний [EzRag](https://github.com/mahach666/EzRag) и убирают их оттуда. Без этих переменных инструментов нет. Искать по базе PilotMCP не умеет и не должен: подключите MCP-сервер самого EzRag (`http://localhost:8765/mcp`, ключ в заголовке `Authorization: Bearer …`) рядом с PilotMCP, и модель получит `search`, `read_file`, `list_files`, `get_image` от EzRag и инструменты Pilot от PilotMCP. Подробности и пример настройки: [docs/knowledge-base.md](docs/knowledge-base.md).
+Если заданы `EZRAG_URL` и `EZRAG_KEY`, появляются три инструмента, которые кладут файлы Pilot в базу знаний [EzRag](https://github.com/mahach666/EzRag) и убирают их оттуда. Без этих переменных инструментов нет. Искать по базе PilotMCP не умеет и не должен: подключите MCP-сервер самого EzRag (`http://localhost:8765/mcp`, ключ в заголовке `Authorization: Bearer …`) рядом с PilotMCP, и модель получит `search`, `read_file`, `list_files`, `get_image` от EzRag и инструменты Pilot от PilotMCP. Пока база подключена, инструкции сервера называют её первичным источником сведений для любых вопросов и действий, а правила организации (документы EzRag с режимом «правило») при запуске попадают туда как обязательные. Подробности и пример настройки: [docs/knowledge-base.md](docs/knowledge-base.md).
 
 | Инструмент                  | Описание                                                                                                   |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------- |

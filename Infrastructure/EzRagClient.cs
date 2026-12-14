@@ -48,11 +48,28 @@ public sealed record EzRagSettings(Uri BaseUrl, string Key)
 /// <summary>Файл в базе EzRag, как его показывает REST <c>/api/files</c>.</summary>
 public sealed record EzRagFile(long Id, string Name, string Status, string Stage, string Error, int Pages, int Chunks, long Size);
 
+/// <summary>
+/// Правила организации из базы EzRag: документы, помеченные «правило (всегда)». <see cref="Text"/> готов к вставке в инструкции модели
+/// (в нём уже есть вводная фраза, что правила обязательны), <see cref="Count"/> — сколько файлов-правил вошло целиком.
+/// </summary>
+public sealed record EzRagRules(string Version, int Count, bool Truncated, string Text)
+{
+    /// <summary>Ответ EzRag, когда правил нет (и текст, который отдаёт его инструмент <c>get_rules</c>).</summary>
+    public const string NoRulesText = "No rules are set.";
+
+    public bool HasRules => Count > 0 && !string.IsNullOrWhiteSpace(Text)
+        && !string.Equals(Text.Trim(), NoRulesText, StringComparison.OrdinalIgnoreCase);
+}
+
 /// <summary>Итог загрузки одного файла в EzRag.</summary>
 public sealed record EzRagUpload(string Name, bool Ok, long Id, bool Replaced, string? Error);
 
 /// <summary>Ошибка обращения к EzRag с готовым для пользователя текстом.</summary>
-public sealed class EzRagException(string message) : Exception(message);
+public sealed class EzRagException(string message, bool notFound = false) : Exception(message)
+{
+    /// <summary>Сервер ответил 404 (адрес без EzRag или старая версия без нужного пути).</summary>
+    public bool NotFound { get; } = notFound;
+}
 
 /// <summary>
 /// Минимальный клиент REST EzRag: список файлов, загрузка, запуск индексации, удаление. Поиск и чтение делает сам EzRag
@@ -85,6 +102,28 @@ public sealed class EzRagClient : IDisposable
                 Int(item, "pages"), Int(item, "chunks"), item.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Number ? size.GetInt64() : 0));
         }
         return files;
+    }
+
+    /// <summary>
+    /// Правила организации: <c>GET /api/rules?max_chars=</c>. Сервер без этой возможности (404) даёт «правил нет», а не ошибку:
+    /// старый EzRag просто не знает про режим «правило».
+    /// </summary>
+    public async Task<EzRagRules> GetRulesAsync(int maxChars = 12000, CancellationToken ct = default)
+    {
+        try
+        {
+            using var doc = await SendAsync(HttpMethod.Get, $"api/rules?max_chars={Math.Clamp(maxChars, 1000, 200000)}", null, ct);
+            var root = doc.RootElement;
+            var count = Int(root, "count");
+            return new EzRagRules(
+                Str(root, "version"), count,
+                root.TryGetProperty("truncated", out var truncated) && truncated.ValueKind == JsonValueKind.True,
+                Str(root, "text"));
+        }
+        catch (EzRagException ex) when (ex.NotFound)
+        {
+            return new EzRagRules("", 0, false, EzRagRules.NoRulesText);
+        }
     }
 
     /// <summary>Кладёт файл в базу под именем-путём <paramref name="name"/> (папки через «/»). Тот же файл повторно не создаёт дубликата, изменённый заменяет прежний.</summary>
@@ -152,7 +191,7 @@ public sealed class EzRagClient : IDisposable
         using (response)
         {
             var body = await response.Content.ReadAsStringAsync(ct);
-            if (!response.IsSuccessStatusCode) throw new EzRagException(Describe(response.StatusCode, body));
+            if (!response.IsSuccessStatusCode) throw new EzRagException(Describe(response.StatusCode, body), response.StatusCode == HttpStatusCode.NotFound);
             return JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
         }
     }
