@@ -52,12 +52,18 @@ public class KnowledgeBaseTools
             if (rootObjects[0].StateInfo?.State == ObjectState.InRecycleBin)
                 return ToolResult.Error($"Объект {objectId} в корзине.");
 
-            var found = await CollectAsync(rootObjects[0], recursive, maxFiles, wanted);
+            // Что уже в базе, нужно знать до обхода: лимит maxFiles считает только то, что надо загрузить (KnowledgeBaseQuota).
+            var before = (await _ezrag.ListFilesAsync()).ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
+            var quota = new KnowledgeBaseQuota(before, maxFiles, force);
+            var found = await CollectAsync(rootObjects[0], recursive, maxFiles, wanted, quota: quota);
             if (found.Files.Count == 0)
+            {
+                if (quota.UpToDate > 0)
+                    return ToolResult.Ok($"Все файлы уже в базе знаний (без изменений: {quota.UpToDate}), загружать нечего. Чтобы загрузить заново, вызовите с force=true.");
                 return ToolResult.Ok(found.Objects == 0 ? "Нечего загружать." : $"В объектах ({found.Objects}) нет подходящих файлов" +
                     (wanted.Count > 0 ? $" с расширениями {string.Join(", ", wanted)}." : "."));
+            }
 
-            var before = (await _ezrag.ListFilesAsync()).ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
             var report = new List<string>();
             var uploadedIds = new List<long>();
             int added = 0, replaced = 0, skipped = 0, failed = 0;
@@ -113,7 +119,7 @@ public class KnowledgeBaseTools
 
             var sb = new StringBuilder();
             sb.Append($"Файлов в выборке: {found.Files.Count}{(found.Truncated ? " (выборка обрезана, повторите вызов, чтобы взять остальные)" : "")}. ");
-            sb.Append($"Добавлено: {added}, заменено: {replaced}, пропущено как уже загруженные: {skipped}, ошибок: {failed}. ");
+            sb.Append($"Добавлено: {added}, заменено: {replaced}, пропущено как уже загруженные: {skipped + quota.UpToDate}, ошибок: {failed}. ");
             sb.Append(queued > 0 ? $"На индексацию поставлено: {queued}. " : "Индексировать нечего. ");
             if (uploadedIds.Count > 0) sb.Append($"Состояние: KnowledgeBaseStatus(objectId=\"{root}\"). Искать по базе нужно через MCP-сервер EzRag.");
             if (report.Count > 0) sb.Append("\nНе загружены:\n" + string.Join("\n", report));
@@ -207,7 +213,7 @@ public class KnowledgeBaseTools
     private sealed record Collected(List<Candidate> Files, List<Guid> ObjectIds, int Objects, bool Truncated);
 
     /// <summary>Файлы объекта и (при recursive) всех вложенных, не больше <paramref name="maxFiles"/>. Удалённые файлы и объекты из корзины пропускаются.</summary>
-    private async Task<Collected> CollectAsync(DObject root, bool recursive, int maxFiles, HashSet<string> extensions, bool includeRecycled = false)
+    private async Task<Collected> CollectAsync(DObject root, bool recursive, int maxFiles, HashSet<string> extensions, bool includeRecycled = false, KnowledgeBaseQuota? quota = null)
     {
         var files = new List<Candidate>();
         var objectIds = new List<Guid>();
@@ -228,7 +234,14 @@ public class KnowledgeBaseTools
             {
                 if (file.IsDeleted || file.Body.Size == 0) continue;
                 if (extensions.Count > 0 && !extensions.Contains(Path.GetExtension(file.Name).TrimStart('.').ToLowerInvariant())) continue;
-                if (files.Count >= maxFiles) { truncated = true; break; }
+                if (quota != null)
+                {
+                    // Уже загруженные файлы пропускаем, не тратя на них лимит; остановка, когда набралось maxFiles нужных.
+                    var verdict = quota.Offer(KnowledgeBaseNames.For(obj.Id, file.Name), file.Body.Size);
+                    if (verdict == KnowledgeBaseVerdict.UpToDate) continue;
+                    if (verdict == KnowledgeBaseVerdict.Full) { truncated = true; break; }
+                }
+                else if (files.Count >= maxFiles) { truncated = true; break; }
                 files.Add(new Candidate(obj.Id, file));
             }
             if (truncated || !recursive) continue;

@@ -181,7 +181,7 @@ public sealed class EzRagClient : IDisposable
         {
             Exception inner = ex;
             while (inner.InnerException != null) inner = inner.InnerException;
-            throw new EzRagException($"EzRag недоступен по адресу {_settings.BaseUrl}: {inner.Message}. Проверьте {EzRagSettings.UrlVariable} и что сервер запущен.");
+            throw new EzRagException($"EzRag недоступен по адресу {_settings.BaseUrl}: {inner.Message.TrimEnd('.', ' ')}. Проверьте {EzRagSettings.UrlVariable} и что сервер запущен.");
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
