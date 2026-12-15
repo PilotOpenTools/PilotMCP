@@ -30,16 +30,19 @@ public class KnowledgeBaseTools
         "Положить файлы объекта Pilot в базу знаний EzRag и запустить индексацию. Имя файла в базе: pilot/<GUID объекта>/<файл>, так что в результатах " +
         "поиска EzRag по имени видно, какому объекту Pilot принадлежит фрагмент (GUID годится для GetObject). Повторный вызов обновляет изменённые файлы " +
         "и пропускает те, что уже в базе с тем же размером (force=true загружает все заново; EzRag не создаёт дубликатов). " +
-        "Индексация идёт на стороне EzRag и занимает время: прогресс покажет KnowledgeBaseStatus. Не работает при PILOT_READONLY.")]
+        "Файлы, которые EzRag не читает (архивы, исполняемые файлы, звук и видео, XPS и т. п., а также то, на чём EzRag уже споткнулся: статус unsupported или error), " +
+        "пропускаются и в лимит maxFiles не входят: ответ перечисляет их отдельно. Индексация идёт на стороне EzRag и занимает время: прогресс покажет KnowledgeBaseStatus. " +
+        "Не работает при PILOT_READONLY.")]
     public Task<string> KnowledgeBaseIndexObject(
         [Description("GUID объекта Pilot (документа или папки)")] string objectId,
         [Description("true: взять и файлы всех вложенных объектов (папка с документами). По умолчанию только файлы самого объекта")] bool recursive = false,
         [Description("Сколько файлов взять за один вызов (1-300). Если файлов больше, повторите вызов: загруженное пропускается")] int maxFiles = 30,
-        [Description("Только файлы с этими расширениями, через запятую, например pdf,docx,xps. Пусто: все файлы")] string extensions = "",
-        [Description("true: загрузить заново даже то, что уже есть в базе с тем же размером")] bool force = false)
+        [Description("Только файлы с этими расширениями, через запятую, например pdf,docx,xlsx. Пусто: все файлы, кроме тех форматов, которые EzRag не читает. Названное здесь расширение отправляется всегда")] string extensions = "",
+        [Description("true: загрузить заново даже то, что уже есть в базе с тем же размером (и то, что EzRag не смог прочитать)")] bool force = false,
+        [Description("true: ещё раз попробовать файлы, которые EzRag уже не смог прочитать (unsupported или error), например после запуска Docling или модели. Такие файлы тратят лимит maxFiles как обычные")] bool retryUnreadable = false)
     {
         return ToolRunner.RunWriteAsync(_connection, "KnowledgeBaseIndexObject",
-            $"obj={objectId}, recursive={recursive}, max={maxFiles}, ext={extensions}, force={force}", async () =>
+            $"obj={objectId}, recursive={recursive}, max={maxFiles}, ext={extensions}, force={force}, retry={retryUnreadable}", async () =>
         {
             if (!Guid.TryParse(objectId, out var root))
                 return ToolResult.Error($"Некорректный GUID: {objectId}");
@@ -52,17 +55,14 @@ public class KnowledgeBaseTools
             if (rootObjects[0].StateInfo?.State == ObjectState.InRecycleBin)
                 return ToolResult.Error($"Объект {objectId} в корзине.");
 
-            // Что уже в базе, нужно знать до обхода: лимит maxFiles считает только то, что надо загрузить (KnowledgeBaseQuota).
+            // Что уже в базе, нужно знать до обхода: лимит maxFiles считает только то, что надо загрузить, а уже загруженное и нечитаемое
+            // в него не входит (KnowledgeBaseQuota). Явно названные расширения отправляются даже из списка нечитаемых форматов.
             var before = (await _ezrag.ListFilesAsync()).ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
-            var quota = new KnowledgeBaseQuota(before, maxFiles, force);
+            var quota = new KnowledgeBaseQuota(before, maxFiles, force, retryUnreadable, skipKnownUnreadable: wanted.Count == 0);
             var found = await CollectAsync(rootObjects[0], recursive, maxFiles, wanted, quota: quota);
+            var unreadable = KnowledgeBaseSkipReport.Describe(quota.Skipped, found.Truncated);
             if (found.Files.Count == 0)
-            {
-                if (quota.UpToDate > 0)
-                    return ToolResult.Ok($"Все файлы уже в базе знаний (без изменений: {quota.UpToDate}), загружать нечего. Чтобы загрузить заново, вызовите с force=true.");
-                return ToolResult.Ok(found.Objects == 0 ? "Нечего загружать." : $"В объектах ({found.Objects}) нет подходящих файлов" +
-                    (wanted.Count > 0 ? $" с расширениями {string.Join(", ", wanted)}." : "."));
-            }
+                return ToolResult.Ok(KnowledgeBaseSkipReport.NothingToUpload(found.Objects, wanted, quota.UpToDate, quota.Skipped, found.Truncated));
 
             var report = new List<string>();
             var uploadedIds = new List<long>();
@@ -70,12 +70,6 @@ public class KnowledgeBaseTools
             foreach (var item in found.Files)
             {
                 var name = KnowledgeBaseNames.For(item.ObjectId, item.File.Name);
-                if (!force && before.TryGetValue(name, out var existing) && existing.Size == item.File.Body.Size && existing.Status != "error")
-                {
-                    skipped++;
-                    continue;
-                }
-
                 var temp = Path.Combine(TempDir, $"doc_kb_{Guid.NewGuid():N}{Path.GetExtension(item.File.Name)}");
                 try
                 {
@@ -123,6 +117,7 @@ public class KnowledgeBaseTools
             sb.Append(queued > 0 ? $"На индексацию поставлено: {queued}. " : "Индексировать нечего. ");
             if (uploadedIds.Count > 0) sb.Append($"Состояние: KnowledgeBaseStatus(objectId=\"{root}\"). Искать по базе нужно через MCP-сервер EzRag.");
             if (report.Count > 0) sb.Append("\nНе загружены:\n" + string.Join("\n", report));
+            if (unreadable.Length > 0) sb.Append("\n" + unreadable);
             return ToolResult.Ok(sb.ToString().Trim());
         });
     }
@@ -163,7 +158,7 @@ public class KnowledgeBaseTools
                 foreach (var (_, f) in group.OrderBy(x => x.File.Name))
                 {
                     KnowledgeBaseNames.TryParse(f.Name, out _, out var fileName);
-                    var detail = f.Status == "error" ? $" — {f.Error}"
+                    var detail = f.Status is "error" or "unsupported" ? (f.Error.Length > 0 ? $" — {f.Error}" : "")
                         : f.Status == "indexed" ? $" ({f.Chunks} фрагм." + (f.Pages > 0 ? $", {f.Pages} стр." : "") + ")"
                         : f.Stage.Length > 0 ? $" ({f.Stage})" : "";
                     sb.AppendLine($"  - {fileName}: {f.Status}{detail}");
@@ -236,9 +231,9 @@ public class KnowledgeBaseTools
                 if (extensions.Count > 0 && !extensions.Contains(Path.GetExtension(file.Name).TrimStart('.').ToLowerInvariant())) continue;
                 if (quota != null)
                 {
-                    // Уже загруженные файлы пропускаем, не тратя на них лимит; остановка, когда набралось maxFiles нужных.
+                    // Уже загруженные и нечитаемые файлы пропускаем, не тратя на них лимит; остановка, когда набралось maxFiles нужных.
                     var verdict = quota.Offer(KnowledgeBaseNames.For(obj.Id, file.Name), file.Body.Size);
-                    if (verdict == KnowledgeBaseVerdict.UpToDate) continue;
+                    if (verdict is KnowledgeBaseVerdict.UpToDate or KnowledgeBaseVerdict.Unreadable) continue;
                     if (verdict == KnowledgeBaseVerdict.Full) { truncated = true; break; }
                 }
                 else if (files.Count >= maxFiles) { truncated = true; break; }
