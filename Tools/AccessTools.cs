@@ -33,7 +33,7 @@ public class AccessTools
             if (personId == 0) personId = _connection.CurrentPersonId;
 
             var level = await _connection.ServerApi.CalcAccessByPersonAsync(guid, personId);
-            return ToolResult.Ok($"Права пользователя #{personId} на объект {objectId}: {level}");
+            return ToolResult.Ok($"Права пользователя #{personId} на объект {objectId}: {level}", new { objectId, personId, level = level.ToString() });
         });
     }
 
@@ -49,7 +49,7 @@ public class AccessTools
                 return ToolResult.Error($"Некорректный GUID: {objectId}");
 
             var level = await _connection.ServerApi.CalcAccessByUnitAsync(guid, unitId);
-            return ToolResult.Ok($"Права оргединицы #{unitId} на объект {objectId}: {level}");
+            return ToolResult.Ok($"Права оргединицы #{unitId} на объект {objectId}: {level}", new { objectId, unitId, level = level.ToString() });
         });
     }
 
@@ -65,6 +65,8 @@ public class AccessTools
 
             var subscribers = await _connection.ServerApi.GetSubscribersAsync(guid);
 
+            if (CodeModeTools.Enabled)
+                return ToolResult.Data(new { objectId, count = subscribers?.Count ?? 0, personIds = subscribers?.ToArray() ?? [] });
             if (subscribers == null || !subscribers.Any())
                 return ToolResult.Ok("Подписчиков нет.");
 
@@ -90,10 +92,16 @@ public class AccessTools
             var records = (await _connection.ServerApi.LoadAccessRecordsAsync(guid)).ToList();
 
             if (records.Count == 0)
-                return ToolResult.Ok("Записей прав доступа нет (используются унаследованные).");
+                return CodeModeTools.Enabled ? ToolResult.Items(Array.Empty<object>()) : ToolResult.Ok("Записей прав доступа нет (используются унаследованные).");
 
             var units = await _connection.ServerApi.LoadOrganisationUnitsAsync();
             var unitMap = units.ToDictionary(u => u.Id, u => u.Title ?? $"#{u.Id}");
+            if (CodeModeTools.Enabled)
+                return ToolResult.Items(records.Select(r => new
+                {
+                    r.OrgUnitId, title = unitMap.GetValueOrDefault(r.OrgUnitId), r.InheritanceSource,
+                    level = r.Access.AccessLevel.ToString(), type = r.Access.Type.ToString(), inheritance = r.Access.Inheritance.ToString()
+                }));
 
             var sb = new StringBuilder();
             sb.AppendLine($"Права доступа объекта {objectId} ({records.Count} записей):");
@@ -131,7 +139,7 @@ public class AccessTools
             var modifier = _connection.CreateModifier();
             modifier.EditObject(guid).AddAccessRecord(positionId, level, DateTime.MaxValue, inh, aType);
             if (modifier.AnyChanges()) _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Право доступа добавлено: позиция #{positionId}, уровень {accessLevel}.");
+            return ToolResult.Ok($"Право доступа добавлено: позиция #{positionId}, уровень {accessLevel}.", new { objectId, positionId, accessLevel });
         });
     }
 
@@ -147,7 +155,7 @@ public class AccessTools
             var modifier = _connection.CreateModifier();
             modifier.EditObject(guid).RemoveAccessRecords(_ => true);
             if (modifier.AnyChanges()) _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Все записи доступа удалены с объекта {objectId}.");
+            return ToolResult.Ok($"Все записи доступа удалены с объекта {objectId}.", new { objectId });
         });
     }
 }

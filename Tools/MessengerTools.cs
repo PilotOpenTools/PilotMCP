@@ -35,10 +35,20 @@ public class MessengerTools
             var chats = api.GetChats(personId, fromDate, DateTime.UtcNow, count, false);
 
             if (chats.Count == 0)
-                return ToolResult.Ok("Чатов не найдено.");
+                return ToolResult.Ok("Чатов не найдено.", new { count = 0, items = Array.Empty<object>() });
 
             var people = await _connection.ServerApi.LoadPeopleAsync();
             var personMap = people.ToDictionary(p => p.Id, p => p.DisplayName ?? p.Login ?? $"#{p.Id}");
+            if (CodeModeTools.Enabled)
+                return ToolResult.Items(chats.Select(c => new
+                {
+                    c.Chat.Id, c.Chat.Name,
+                    lastMessage = c.LastMessage is { } m ? new
+                    {
+                        date = m.GetActualDateTime(), author = personMap.GetValueOrDefault(m.CreatorId, $"#{m.CreatorId}"),
+                        text = Helpers.Truncate(SafeGetText(m), 80)
+                    } : null
+                }));
 
             var sb = new StringBuilder();
             sb.AppendLine($"Чаты ({chats.Count}):");
@@ -104,10 +114,17 @@ public class MessengerTools
             }
 
             if (page.Count == 0)
-                return ToolResult.Ok("Сообщений не найдено.");
+                return ToolResult.Ok("Сообщений не найдено.", new { skip, count = 0, items = Array.Empty<object>(), nextSkip = (int?)null });
 
             var people = await _connection.ServerApi.LoadPeopleAsync();
             var personMap = people.ToDictionary(p => p.Id, p => p.DisplayName ?? p.Login ?? $"#{p.Id}");
+            if (CodeModeTools.Enabled)
+                return ToolResult.Data(new { count = page.Count, skip, nextSkip = hasMore ? skip + page.Count : (int?)null, items = page.Select(m => new
+                {
+                    m.Id, date = m.GetActualDateTime(), author = personMap.GetValueOrDefault(m.CreatorId, $"#{m.CreatorId}"),
+                    text = maxMessageLength > 0 ? Helpers.Truncate(SafeGetText(m), maxMessageLength) : SafeGetText(m),
+                    type = m.Type.ToString()
+                }).ToArray() });
 
             var sb = new StringBuilder();
             sb.AppendLine($"Сообщения чата ({page.Count}, skip={skip}):");
@@ -177,6 +194,12 @@ public class MessengerTools
         }
 
         var page = messages.OrderByDescending(m => m.date).Skip(skip).Take(count).Reverse().ToList();
+        if (CodeModeTools.Enabled)
+            return ToolResult.Data(new
+            {
+                fallback = true, count = page.Count, skip,
+                items = page.Select(m => new { m.id, m.date, author = m.who, m.text, m.type })
+            });
 
         var sb = new StringBuilder();
         sb.AppendLine($"Сообщения чата (fallback, {page.Count} найдено, GetMessages недоступен):");
@@ -212,7 +235,7 @@ public class MessengerTools
             msg.SetTextData(text, false);
             api.SendMessage(msg);
 
-            return ToolResult.Ok($"Сообщение отправлено. ID: {msg.Id}");
+            return ToolResult.Ok($"Сообщение отправлено. ID: {msg.Id}", new { chatId, messageId = msg.Id });
         });
     }
 
@@ -247,7 +270,7 @@ public class MessengerTools
             chatMsg.SetChatData(chat);
             api.SendMessage(chatMsg);
 
-            return ToolResult.Ok($"Чат создан: {name}\nID: {chatId}");
+            return ToolResult.Ok($"Чат создан: {name}\nID: {chatId}", new { chatId, name });
         });
     }
 
@@ -278,7 +301,7 @@ public class MessengerTools
             msg.SetTextData(newText, false);
             api.SendMessage(msg);
 
-            return ToolResult.Ok($"Сообщение {messageId} отредактировано.");
+            return ToolResult.Ok($"Сообщение {messageId} отредактировано.", new { messageId, chatId });
         });
     }
 
@@ -309,7 +332,7 @@ public class MessengerTools
             msg.SetTextData(text, false);
             api.SendMessage(msg);
 
-            return ToolResult.Ok($"Ответ на {replyToMessageId} отправлен.");
+            return ToolResult.Ok($"Ответ на {replyToMessageId} отправлен.", new { messageId = msg.Id, replyToMessageId, chatId });
         });
     }
 
@@ -322,7 +345,7 @@ public class MessengerTools
         {
             EnsureMessagesApi();
             var online = _connection.MessagesApi!.CheckIsOnline(personId);
-            return ToolResult.Ok(online ? $"Пользователь #{personId} онлайн" : $"Пользователь #{personId} оффлайн");
+            return ToolResult.Ok(online ? $"Пользователь #{personId} онлайн" : $"Пользователь #{personId} оффлайн", new { personId, online });
         });
     }
 
@@ -341,6 +364,13 @@ public class MessengerTools
             var chat = info.Chat;
             if (chat == null || chat.Id == Guid.Empty)
                 return ToolResult.Error($"Чат {chatId} не найден.");
+            if (CodeModeTools.Enabled)
+                return ToolResult.Data(new
+                {
+                    chat.Id, chat.Name, type = chat.Type.ToString(), chat.CreatorId, chat.CreationDateUtc,
+                    chat.Description, info.UnreadMessagesNumber, info.IsViewerOnly,
+                    relations = info.Relations.Select(r => new { type = r.Type.ToString(), r.ObjectId, r.MessageId })
+                });
             var sb = new StringBuilder();
             sb.AppendLine($"Чат: {chat.Name ?? "Без названия"}");
             sb.AppendLine($"  ID: {chat.Id}");
@@ -374,6 +404,8 @@ public class MessengerTools
             var chat = info.Chat;
             if (chat == null || chat.Id == Guid.Empty)
                 return ToolResult.Error($"Личного чата с #{personId} ещё нет.");
+            if (CodeModeTools.Enabled)
+                return ToolResult.Data(new { personId, chatId = chat.Id, info.UnreadMessagesNumber });
             var sb = new StringBuilder();
             sb.AppendLine($"Личный чат с #{personId}:");
             sb.AppendLine($"  ChatId: {chat.Id}");
@@ -397,10 +429,16 @@ public class MessengerTools
             var members = _connection.MessagesApi!.GetChatMembers(guid, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
             if (members.Count == 0)
-                return ToolResult.Ok("Участников не найдено.");
+                return ToolResult.Ok("Участников не найдено.", new { count = 0, items = Array.Empty<object>() });
 
             var people = await _connection.ServerApi.LoadPeopleAsync();
             var personMap = people.ToDictionary(p => p.Id, p => p.DisplayName ?? p.Login ?? $"#{p.Id}");
+            if (CodeModeTools.Enabled)
+                return ToolResult.Items(members.Select(m => new
+                {
+                    m.PersonId, name = personMap.GetValueOrDefault(m.PersonId, $"#{m.PersonId}"),
+                    m.IsAdmin, m.IsDeleted, m.IsViewerOnly, m.IsNotifiable
+                }));
 
             var sb = new StringBuilder();
             sb.AppendLine($"Участники чата ({members.Count}):");
@@ -438,6 +476,12 @@ public class MessengerTools
             var people = await _connection.ServerApi.LoadPeopleByIdsAsync(new[] { msg.CreatorId });
             var who = people.Count > 0 ? people[0].DisplayName ?? people[0].Login : $"#{msg.CreatorId}";
             var text = SafeGetText(msg);
+            if (CodeModeTools.Enabled)
+                return ToolResult.Data(new
+                {
+                    msg.Id, msg.CreatorId, author = who, date = msg.GetActualDateTime(),
+                    type = msg.Type.ToString(), msg.ChatId, msg.RelatedMessageId, text
+                });
 
             var sb = new StringBuilder();
             sb.AppendLine($"Сообщение {msg.Id}:");
@@ -496,9 +540,10 @@ public class MessengerTools
             var searchResult = _connection.MessagesApi!.SearchMessages(searchDef);
 
             if (searchResult.Found == null || searchResult.Found.Count == 0)
-                return ToolResult.Ok($"По запросу \"{query}\" ничего не найдено.");
+                return ToolResult.Ok($"По запросу \"{query}\" ничего не найдено.", new { count = 0, total = searchResult.TotalResults, items = Array.Empty<object>() });
 
             var sb = new StringBuilder();
+            List<object>? items = CodeModeTools.Enabled ? new() : null;
             sb.AppendLine($"Результаты поиска \"{query}\" (показано {searchResult.Found.Count}, всего найдено {searchResult.TotalResults}):");
             foreach (var msgId in searchResult.Found)
             {
@@ -508,14 +553,18 @@ public class MessengerTools
                     if (msg == null) continue;
                     var text = SafeGetText(msg);
                     var preview = text.Length > 100 ? text[..100] + "..." : text;
+                    items?.Add(new { msg.Id, msg.CreatorId, msg.ChatId, date = msg.GetActualDateTime(), text = preview });
                     sb.AppendLine($"  [{msg.GetActualDateTime():MM-dd HH:mm}] #{msg.CreatorId} в {msg.ChatId}: {preview}");
                 }
                 catch (Exception msgEx)
                 {
                     ToolLogger.LogError("SearchMessages.message", $"msg={msgId}", msgEx);
+                    items?.Add(new { id = msgId, error = "Не удалось прочитать сообщение" });
                     sb.AppendLine($"  [ошибка чтения сообщения {msgId}: {msgEx.Message}]");
                 }
             }
+            if (items != null)
+                return ToolResult.Data(new { items, count = items.Count, total = searchResult.TotalResults });
 
             return ToolResult.Ok(sb.ToString());
         });
@@ -539,8 +588,13 @@ public class MessengerTools
             var chats = _connection.MessagesApi!.GetRelatedChats(_connection.CurrentPersonId, guid, chatRelType);
 
             if (chats.Count == 0)
-                return ToolResult.Ok($"Чатов, связанных с объектом {objectId}, не найдено.");
+                return ToolResult.Ok($"Чатов, связанных с объектом {objectId}, не найдено.", new { count = 0, items = Array.Empty<object>() });
 
+            if (CodeModeTools.Enabled)
+                return ToolResult.Items(chats.Select(x => x.DChatInfo).Select(c => new
+                {
+                    c.Chat.Id, c.Chat.Name, type = c.Chat.Type.ToString(), c.UnreadMessagesNumber
+                }));
             var sb = new StringBuilder();
             sb.AppendLine($"Чаты, связанные с {objectId} ({chats.Count}):");
             foreach (var item in chats)

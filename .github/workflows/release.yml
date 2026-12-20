@@ -40,11 +40,11 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
           "prerelease=$([bool]($v -match '-'))".ToLower() >> $env:GITHUB_OUTPUT
 
-      - name: Unit tests
-        run: dotnet test PilotMCP.Tests/PilotMCP.Tests.csproj -c Release --nologo --filter "Category!=Integration"
-
       - name: Build release archives
         run: dotnet build PilotMCP.csproj -c Release --nologo -p:Version=${{ steps.ver.outputs.version }}
+
+      - name: Unit tests
+        run: dotnet test PilotMCP.Tests/PilotMCP.Tests.csproj -c Release --nologo --filter "Category!=Integration"
 
       - name: Build MCPB bundle
         id: mcpb

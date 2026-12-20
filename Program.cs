@@ -40,6 +40,7 @@ if (ezrag != null)
 var serverInstructions = isReadOnly
     ? "РЕЖИМ ТОЛЬКО ЧТЕНИЯ АКТИВЕН (PILOT_READONLY=true). " +
       "Все операции записи, создания, удаления и изменения данных заблокированы. " +
+      "Таблицы resultFile читай через PreviewFile({inputFile,skip,take:20}) или QueryFile. " +
       "Доступны только инструменты чтения: GetObject, Search, GetChildren, GetDocumentText, GetHistory и т.д. " +
       "Если пользователь просит что-то изменить/создать/удалить — сообщи ему, что сервер работает в режиме только чтения " +
       "и попроси отключить PILOT_READONLY для выполнения операций записи."
@@ -65,14 +66,26 @@ if (ezrag != null)
     serverInstructions += (serverInstructions == null ? "" : "\n\n") + KnowledgeBaseInstructions.Build(rules);
 }
 
+var codeMode = CodeModeTools.Enabled;
 var mcp = builder.Services.AddMcpServer(options =>
     {
-        options.ServerInstructions = serverInstructions;
+        options.ServerInstructions = codeMode
+            ? CodeModeTools.Instructions + (serverInstructions == null ? "" : "\n\n" + serverInstructions)
+            : serverInstructions;
     })
-    .WithStdioServerTransport()
-    .WithToolsFromAssembly();
-if (ezrag != null)
-    mcp.WithTools<KnowledgeBaseTools>();
+    .WithStdioServerTransport();
+
+if (codeMode)
+{
+    builder.Services.AddSingleton<PilotCatalog>();
+    mcp.WithTools<CodeModeTools>();
+}
+else
+{
+    mcp.WithToolsFromAssembly();
+    if (ezrag != null)
+        mcp.WithTools<KnowledgeBaseTools>();
+}
 
 if (!string.IsNullOrEmpty(serverUrl) && !string.IsNullOrEmpty(login) && !string.IsNullOrEmpty(password))
 {

@@ -54,7 +54,7 @@ public class AdminTools
                 await admin.ChangePeopleAsync(_connection.DatabaseName, new DPersonChangeset(new DPersonChangeData(old, updated)));
                 return null;
             });
-            return ToolResult.Ok($"Данные пользователя #{personId} обновлены.");
+            return ToolResult.Ok($"Данные пользователя #{personId} обновлены.", new { personId });
         });
     }
 
@@ -89,7 +89,7 @@ public class AdminTools
                 OrgUnitId = orgUnitId > 0 ? orgUnitId : -1
             };
             await _connection.ServerApi.ChangeSettingsAsync(change);
-            return ToolResult.Ok($"Настройка \"{key}\" обновлена.");
+            return ToolResult.Ok($"Настройка \"{key}\" обновлена.", new { key });
         });
     }
 }

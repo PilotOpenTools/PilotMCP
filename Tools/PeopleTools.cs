@@ -26,6 +26,12 @@ public class PeopleTools
                 return ToolResult.Error("Не указаны корректные ID.");
 
             var people = await _connection.ServerApi.LoadPeopleByIdsAsync(ids);
+            if (CodeModeTools.Enabled)
+                return ToolResult.Items(people.Select(p => new
+                {
+                    p.Id, p.DisplayName, p.Login, p.Email, p.Phone, p.Comment, accountState = p.AccountState.ToString(),
+                    p.IsAdmin, p.IsDeleted, p.IsInactive, p.Positions, p.AllOrgUnits, p.Groups
+                }));
 
             var sb = new StringBuilder();
             sb.AppendLine($"Пользователи ({people.Count}):");
@@ -60,6 +66,12 @@ public class PeopleTools
                 return ToolResult.Error("Не указаны корректные ID.");
 
             var units = await _connection.ServerApi.LoadOrganisationUnitsByIdsAsync(ids);
+            if (CodeModeTools.Enabled)
+                return ToolResult.Items(units.Select(u => new
+                {
+                    u.Id, u.Title, kind = u.Kind.ToString(), u.ParentId, personId = u.Person, u.IsDeleted,
+                    u.IsCanceled, u.IsBoss, u.VicePersons, u.GroupPersons, u.PermanentVicePersons
+                }));
 
             var sb = new StringBuilder();
             sb.AppendLine($"Организационные единицы ({units.Count}):");
@@ -90,10 +102,17 @@ public class PeopleTools
 
             var unit = units[0];
             if (unit.Person <= 0)
-                return ToolResult.Ok($"Позиция #{positionId} ({unit.Title}): вакантна.");
+                return ToolResult.Ok($"Позиция #{positionId} ({unit.Title}): вакантна.", new { positionId, unit.Title, vacant = true });
 
             var people = await _connection.ServerApi.LoadPeopleByIdsAsync(new[] { unit.Person });
             var person = people.Count > 0 ? people[0] : null;
+            if (CodeModeTools.Enabled)
+                return ToolResult.Data(new
+                {
+                    positionId, unit.Title, vacant = false, personId = unit.Person,
+                    displayName = person?.DisplayName, login = person?.Login, email = person?.Email,
+                    phone = person?.Phone, unit.VicePersons, unit.PermanentVicePersons
+                });
 
             var sb = new StringBuilder();
             sb.AppendLine($"Позиция #{positionId}: {unit.Title}");

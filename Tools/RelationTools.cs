@@ -75,7 +75,7 @@ public class RelationTools
             return ToolResult.Ok(
                 $"Связь создана: {objectId1} <-> {objectId2}, тип: {relationType}" +
                 (string.IsNullOrEmpty(name) ? "" : $", имя: {name}") +
-                $". Changeset: {changesetId}");
+                $". Changeset: {changesetId}", new { objectId1, objectId2, relationType, name, changesetId });
         });
     }
 
@@ -112,7 +112,7 @@ public class RelationTools
                 .ToList();
 
             if (relations.Count == 0)
-                return ToolResult.Ok("Связь не найдена — ничего не удалено.");
+                return ToolResult.Ok("Связь не найдена — ничего не удалено.", new { sourceId, targetId, count = 0 });
 
             var modifier = _connection.CreateModifier();
             var builder = modifier.EditObject(srcGuid);
@@ -123,7 +123,7 @@ public class RelationTools
                 return ToolResult.Error("Нет изменений для применения.");
 
             var changesetId = _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Удалено связей: {relations.Count} (между {sourceId} и {targetId}). Changeset: {changesetId}");
+            return ToolResult.Ok($"Удалено связей: {relations.Count} (между {sourceId} и {targetId}). Changeset: {changesetId}", new { sourceId, targetId, count = relations.Count, changesetId });
         });
     }
 
@@ -147,6 +147,12 @@ public class RelationTools
                 return ToolResult.Error("Не указаны корректные GUID.");
 
             var results = await _connection.ServerApi.GetObjectsWithRightsAsync(guids);
+            if (CodeModeTools.Enabled)
+                return ToolResult.Items(results.Select(r => new
+                {
+                    r.Item1.Id, name = Helpers.GetDisplayName(r.Item1, _connection.Metadata), level = r.Item2.ToString(),
+                    access = r.Item1.Access.Select(a => new { a.OrgUnitId, level = a.Access.AccessLevel.ToString() })
+                }));
             var sb = new System.Text.StringBuilder();
             sb.AppendLine($"Объекты с правами ({results.Count}):");
             foreach (var (obj, level, subtypes) in results)

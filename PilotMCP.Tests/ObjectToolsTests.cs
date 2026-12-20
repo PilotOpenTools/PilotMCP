@@ -43,6 +43,30 @@ public class ObjectToolsTests
     }
 
     [Fact]
+    public async Task GetTypeSchema_ResolvesTheActualRootType()
+    {
+        var result = await _client.CallToolAsync("GetTypeSchema", new JsonObject
+        {
+            ["objectId"] = "00000001-0001-0001-0001-000000000001"
+        });
+        result.AssertOk();
+        var schema = result.Json!;
+        Assert.False(string.IsNullOrWhiteSpace(schema["typeName"]!.GetValue<string>()));
+        var card = await _client.CallToolAsync("GetObject", new JsonObject
+        {
+            ["objectId"] = "00000001-0001-0001-0001-000000000001",
+            ["brief"] = true
+        });
+        Assert.Contains($"Тип: {schema["typeName"]} (TypeId: {schema["typeId"]})", card.RawText);
+        Assert.All(schema["attributes"]!.AsArray(), a =>
+        {
+            Assert.False(string.IsNullOrEmpty(a!["name"]!.GetValue<string>()));
+            Assert.False(string.IsNullOrEmpty(a["type"]!.GetValue<string>()));
+            Assert.Null(a["value"]);
+        });
+    }
+
+    [Fact]
     public async Task GetObjectsToFile_ReturnsFile()
     {
         var result = await _client.CallToolAsync("GetObjectsToFile", new JsonObject

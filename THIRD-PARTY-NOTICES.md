@@ -2,6 +2,12 @@
 
 Исходный код PilotMCP распространяется по лицензии [Apache 2.0](LICENSE). Релизные архивы (`PilotMCP-v<версия>-win-x64.zip`, `PilotMCP-v<версия>-win-x64-selfcontained.zip` и `.mcpb`) содержат сторонние библиотеки на их собственных условиях. Список ниже составлен по `PilotMCP.deps.json` релизного архива; лицензия, правообладатель и сайт взяты из `.nuspec` пакетов NuGet. Тексты лицензий лежат в папке [`licenses`](licenses).
 
+## Code Mode и таблицы
+
+- NetIntelligentChat.Core и NetIntelligentChat.Parquet 0.1.14 (Apache-2.0, mahach666).
+- Jint 4.18.2 (BSD-2-Clause, Sébastien Ros) и Acornima 1.9.1 (BSD-3-Clause, Adam Simon).
+- Parquet.Net 5.3.0 (MIT, Ivan Gavryliuk), IronCompress 1.6.3 (Apache-2.0, Ivan Gavryliuk), Snappier 1.1.6 (BSD-3-Clause, © 2011–2020 Google, Inc. and Snappier Authors), ZstdSharp.Port 0.8.1 (MIT, Oleg Stepanischev) и Microsoft.IO.RecyclableMemoryStream 3.0.1 (MIT, Microsoft).
+
 ## MuPDFCore: AGPL-3.0
 
 Пакеты `MuPDFCore` и `MuPDFCore.NativeAssets.*` (версия 2.0.1, автор Giorgio Bianchini) распространяются по лицензии [AGPL-3.0-only](licenses/AGPL-3.0.txt) и включают нативную библиотеку MuPDF. PilotMCP использует их только для отрисовки страниц XPS в PNG (`Tools/DocumentTools.cs`, `GetDocumentPageImage`); для PDF используется PDFium (PDFtoImage), текст извлекает PdfPig.

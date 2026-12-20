@@ -51,6 +51,8 @@ Workflow [`release.yml`](.github/workflows/release.yml) прогоняет unit-
 | `PILOT_PASSWORD`     | Пароль пользователя                                                        | да           |
 | `PILOT_DATABASE`     | Имя базы данных (если пусто — берётся из URL)                              | нет          |
 | `PILOT_LICENSE_TYPE` | Код лицензии: по умолчанию `100`                                           | нет          |
+| `PILOT_PARQUET` | `auto` по умолчанию, `true` для всех непустых таблиц Code Mode, `false` для JSONL. | нет |
+| `PILOT_CODE_MODE` | Code Mode включён по умолчанию. Значения `false` или `0` возвращают прямые вызовы MCP. | нет |
 | `PILOT_READONLY`     | Режим только чтения: `true` или `1`. Блокирует все операции записи.        | нет          |
 | `PILOT_ADMIN_LOGIN`  | Логин администратора сервера — для инструментов редактирования метаданных (автоматизации, типы, состояния). Если не задан, используется `PILOT_LOGIN`. | нет |
 | `PILOT_ADMIN_PASSWORD` | Пароль администратора сервера                                            | нет          |
@@ -72,11 +74,62 @@ Workflow [`release.yml`](.github/workflows/release.yml) прогоняет unit-
         "PILOT_PASSWORD": "password",
         "PILOT_DATABASE": "",
         "PILOT_LICENSE_TYPE": "103",
-        "PILOT_READONLY": "false"
+        "PILOT_READONLY": "true"
       }
     }
   }
 }
+```
+
+### Code Mode
+
+Code Mode включён по умолчанию. Для клиентов, которые вызывают `Search`, `GetObject` и другие инструменты напрямую, добавьте `"PILOT_CODE_MODE": "false"` в `env` и перезапустите сервер. Значение `0` действует так же. Если переменная отсутствует, пуста либо равна `true` или `1`, используется Code Mode. Режим доступа задаётся отдельно через `PILOT_READONLY`. В Code Mode сервер публикует две функции с аргументом `code` (асинхронная стрелочная функция JavaScript).
+
+- `search` работает только с описаниями инструментов. Например, `async () => search("документ", 3)` возвращает имена, параметры `args` и краткие описания. `?` отмечает необязательные поля. Для нескольких полных схем используйте `async () => describe(["GetObject","GetType"])`. Недоступному инструменту соответствует `null`. Когда параметры известны, можно сразу вызвать `execute`.
+- `execute` вызывает инструменты по именам из исходного каталога с учётом регистра. Поиск в базе — `tools.Search`, поиск по каталогу — `search`. Пример для поля `code` в `execute` получает первую страницу без отдельного запроса к модели.
+
+```js
+async () => {
+  const found = await tools.Search({query: "проект", maxResults: 100});
+  if (!found.resultFile || !found.count) return found;
+  const page = await tools.PreviewFile({
+    inputFile: found.resultFile, take: 3, fields: ["id", "typeName", "childrenCount"]
+  });
+  return {count: found.count, items: page.items, nextSkip: page.nextSkip};
+}
+```
+
+Для схемы типа по GUID объекта вызовите `GetTypeSchema`. Инструмент читает доступный объект и находит тип по его числовому идентификатору. В ответе есть `typeId`, `typeName`, `title` и массив `attributes` с полями `name`, `title`, `type`, `obligatory`, `service`. Для типа без атрибутов массив пуст. Значения атрибутов объекта в ответ не попадают. Если известно только системное имя, прежний `GetType` по-прежнему возвращает текст.
+
+```js
+async () => {
+  const schema = await tools.GetTypeSchema({objectId: "00000001-0001-0001-0001-000000000001"});
+  return {name: schema.typeName, fields: schema.attributes.map(a => [a.name, a.type])};
+}
+```
+
+В каталоге используйте `search(...)` и `describe(...)`. В поле `code` можно передать функцию `async () => …`, выражение или тело функции с `return`. Форма определяется до запуска. При ошибке скрипт автоматически не повторяется. В условиях и агрегатах `QueryFile` имя входной колонки задаёт `column` или `field`. Если заданы оба поля, они должны совпадать.
+
+Внутри `execute` для получения схем подходят также `tools.describe(['GetTypeSchema'])` и `tools.call('describe',{names:['GetTypeSchema']})`. Для поиска в каталоге доступен `tools.search({query:'GetTypeSchema',limit:1})`. При совпадении имени приоритет у зарегистрированного инструмента.
+
+В Code Mode `GetObjectsToFile({objectIds})` принимает строку GUID через запятую или непустой массив строк GUID. В обычном MCP передавайте строку. `GetTypeSchema({objectId:obj.id})` принимает GUID объекта, `GetType({typeName:obj.typeName})` принимает системное имя типа. Числовой `typeId` и GUID объекта обозначают разные сущности. Для `resultFile` используйте `PreviewFile` или `QueryFile`. Если `take` больше 20, `QueryFile` ограничит страницу 20 строками. Продолжайте с `nextSkip` до `null`.
+
+В Code Mode каждый успешный вызов `tools.*` возвращает объект со `status: "ok"`. Скрипт читает поля напрямую. Разбирать строки `message` не требуется. Ошибки прерывают вызов с исключением. Сам `execute` возвращает выбранное скриптом значение.
+
+- `GetObject({objectId, brief:true})` возвращает `id`, `name`, `typeId`, `typeName`, `parentId`, `childrenCount`, `filesCount` и другие счётчики. Полная карточка содержит также `attributes`, `files`, `children`, `relations`, `access` и `previousSnapshots`. В карточке показано до 20 детей, связей и записей доступа и до 10 прошлых снимков. Для итогов используйте поля с суффиксом `Count`. Для полного текста атрибута вызывайте `GetAttribute` и читайте `value` или `filePath`.
+- `GetType({typeName})` и `GetTypeSchema({objectId})` возвращают схему с массивом `attributes`. Короткие списки обычно содержат `items` и `count`. Подтверждения операций записи содержат идентификаторы или другие поля результата.
+- Массовые запросы и списки `items` длиннее 250 000 символов возвращают `count`, `resultFile` и `format`. При нулевом количестве файл может отсутствовать. `PreviewFile` возвращает `items`, `count`, `total`, `skip` и `nextSkip`. Параметр `fields` выбирает поля верхнего уровня с учётом регистра. Страница содержит до 20 записей и может уменьшиться из-за лимита ответа. Продолжайте с `nextSkip` до `null`. Если одна запись слишком велика, запросите меньше полей.
+- Текстовые файлы читайте через `ReadFile` по полям `text`, `totalLength`, `offset`, `nextOffset`. В конце файла `nextOffset` равен `null`. В классическом MCP сохранены прежние форматы ответов.
+
+Вызовы `await tools.call("Имя", параметры)` и `await tools.Имя(параметры)` равнозначны. Результат включает возвращённое значение и до восьми изображений. Лимиты одного скрипта составляют 32 вызова и 200 000 инструкций. Обычный текст после 16 000 символов обрезается с пометкой. Если итоговый JSON превышает 16 000 символов или промежуточный результат длиннее 250 000 символов, вернётся ошибка. Сократите выборку и перед повтором проверьте уже выполненные изменения.
+
+**Права.** Внутри Jint нет прямого доступа к ОС. Скрипту доступны операции каталога, в том числе чтение файлов от имени процесса. При `PILOT_READONLY=true` Code Mode оставляет в каталоге только разрешённые операции чтения. Инструменты, принимающие произвольный путь записи, включая `FilterObjects` и `DownloadFile`, тоже скрыты. Запросы к базе могут создавать временные файлы результатов. В режиме записи сервер выполняет изменения сразу, без карточек чата. Один запуск может объединить несколько операций. Ошибка не отменяет выполненные изменения.
+
+Для автономной проверки без входа в Pilot выполните обе команды в корне репозитория.
+
+```sh
+dotnet build PilotMCP.csproj -c Release -p:SkipReleasePackaging=true
+dotnet test PilotMCP.Tests -c Release --filter FullyQualifiedName~CodeModeTests
 ```
 
 ### Надёжность записи
@@ -95,7 +148,21 @@ Workflow [`release.yml`](.github/workflows/release.yml) прогоняет unit-
 
 ## Архитектура
 
-Bulk-инструменты (поиск, дочерние объекты и т.п.) записывают результаты во временные JSONL-файлы, а не возвращают данные напрямую в контекст. Это позволяет работать с тысячами объектов без перегрузки контекста модели.
+В Code Mode PilotMCP и PilotIntelligentChat используют одну политику `NetIntelligentChat.Parquet` и один обработчик `DataSetOps.Query`. При `PILOT_PARQUET=auto` или без переменной таблицы с одинаковыми полями от 1 024 строк сохраняются в Parquet. `true` или `1` включает Parquet и для меньших непустых таблиц. `false` или `0` отключает его. Пустые и неоднородные результаты, выход `FilterObjects` и `ExtractFields`, а также классический MCP сохраняют JSONL. В Code Mode поле `format` рядом с `resultFile` указывает `parquet` или `jsonl`. `PreviewFile`, `CountFile`, преобразования и экспорт принимают оба формата. `SaveResult` копирует файл без преобразования.
+
+Временный файл можно обработать за один проход в `QueryFile`, в том числе при `PILOT_READONLY=true`. Для фильтрации используйте `where` или `whereAny`, для выбора полей `select`, последним шагом может быть `group`. Доступны `count`, `countDistinct`, `sum`, `avg`, `min`, `max`, `first` и `list`. По умолчанию возвращаются первые 20 результатов. Для продолжения передайте прежние `steps` и `skip` из `nextSkip`. Каждый запрос повторяет вычисление. Требуется исходный временный путь и одинаковые поля строк. Для пустого JSONL схема недоступна.
+
+```js
+async () => {
+  const types = await tools.GetTypes({});
+  return tools.QueryFile({inputFile: types.resultFile, steps: [
+    {where: [{column: "hasFiles", op: "eq", value: true}]},
+    {group: {by: ["isProject"], aggs: [{op: "count"}, {op: "max", column: "id", as: "maxId"}]}}
+  ]});
+}
+```
+
+Пример с настройками по умолчанию
 
 ```
 Search("проект") → {resultFile: "tmp/search_x.jsonl", count: 8543}
@@ -105,7 +172,7 @@ FilterObjects("tmp/search_x.jsonl", "typeName", "document") → tmp/filter_x.jso
 ExportCsv("tmp/filter_x.jsonl", "C:/result/docs.csv", "name,typeName,created")
 ```
 
-Формат промежуточных файлов — JSONL (JSON Lines): один JSON-объект на строку.
+В JSONL (JSON Lines) каждая строка содержит один JSON-объект.
 
 ---
 
@@ -127,6 +194,7 @@ ExportCsv("tmp/filter_x.jsonl", "C:/result/docs.csv", "name,typeName,created")
 | `GetObject`      | Получить объект по GUID: все атрибуты, файлы, связи, права, состояние                    |
 | `GetAttribute`   | Прочитать полное значение одного атрибута без обрезки (когда GetObject обрезал значение) |
 | `GetType`        | Информация о типе объекта по системному имени                                            |
+| `GetTypeSchema`  | JSON-схема типа по GUID объекта, включая системное имя и определения атрибутов           |
 | `GetTypes`       | Все типы объектов базы → JSONL-файл                                                      |
 | `CreateObject`   | Создать объект (родитель, тип, атрибут; значение разбирается по типу атрибута, неизвестный атрибут — ошибка) |
 | `SetAttribute`   | Установить значение атрибута объекта (значение разбирается по типу атрибута: числа/даты в инвариантном формате; неизвестный атрибут — ошибка) |
@@ -154,7 +222,7 @@ ExportCsv("tmp/filter_x.jsonl", "C:/result/docs.csv", "name,typeName,created")
 
 | Инструмент          | Описание                                                                 |
 | ------------------- | ------------------------------------------------------------------------ |
-| `Search`            | Комбинированный поиск → JSONL-файл. Некорректные фильтры (GUID, даты, атрибут) — ошибка, а не более широкий поиск |
+| `Search`            | Комбинированный поиск → файл результатов. Некорректные фильтры (GUID, даты, атрибут) — ошибка, а не более широкий поиск |
 | `SearchByText`      | Полнотекстовый поиск; спецсимволы Lucene (`: ( ) " -` и др.) ищутся буквально |
 | `SearchInContext`   | Поиск объектов внутри папки (рекурсивно по всем вложенным)               |
 | `SearchByType`      | Поиск объектов по типу (typeId из GetTypes)                              |
@@ -163,9 +231,9 @@ ExportCsv("tmp/filter_x.jsonl", "C:/result/docs.csv", "name,typeName,created")
 | `SearchByCreator`   | Поиск объектов по создателю (personId)                                   |
 | `SearchByDate`      | Диапазон дат создания (ISO 8601, UTC; `to` без времени включает весь день; пустая граница — открытая) |
 | `GetAllObjects`     | Получить все объекты базы (поиск в контексте корня)                      |
-| `GetChildren`       | Дочерние объекты по GUID → JSONL-файл (при недоступных объектах пишет «загружено X из Y») |
-| `GetRootObjects`    | Корневые объекты базы → JSONL-файл                                       |
-| `GetObjectsToFile`  | Несколько объектов по списку GUID → JSONL-файл                           |
+| `GetChildren`       | Дочерние объекты по GUID → файл результатов (при недоступных объектах пишет «загружено X из Y») |
+| `GetRootObjects`    | Корневые объекты базы → файл результатов                                       |
+| `GetObjectsToFile`  | Несколько объектов по списку GUID → файл результатов                           |
 | `GetUserStates`     | Список пользовательских состояний (UserStates) — для задач и workflow    |
 | `GetStateMachines`  | Машины состояний (StateMachines) — workflow и переходы между состояниями |
 
@@ -175,8 +243,8 @@ ExportCsv("tmp/filter_x.jsonl", "C:/result/docs.csv", "name,typeName,created")
 
 | Инструмент             | Описание                                                          |
 | ---------------------- | ----------------------------------------------------------------- |
-| `GetPeople`            | Все пользователи (email, phone, accountState и т.д.) → JSONL-файл |
-| `GetOrganisationUnits` | Все оргединицы (kind, person, иерархия) → JSONL-файл              |
+| `GetPeople`            | Все пользователи (email, phone, accountState и т.д.) → файл результатов |
+| `GetOrganisationUnits` | Все оргединицы (kind, person, иерархия) → файл результатов              |
 | `GetPeopleByIds`       | Подробная информация о пользователях по списку ID                 |
 | `GetOrgUnitsByIds`     | Подробная информация об оргединицах по списку ID                  |
 | `GetPersonOnPosition`  | Узнать кто занимает указанную позицию (по positionId)             |
@@ -210,13 +278,14 @@ ExportCsv("tmp/filter_x.jsonl", "C:/result/docs.csv", "name,typeName,created")
 
 | Инструмент           | Описание                                                                 |
 | -------------------- | ------------------------------------------------------------------------ |
-| `ExtractFields`      | Извлечь выбранные поля из JSONL → новый JSONL (отсутствующее поле = null). `outputFile` не может совпадать с `inputFile` (во всех инструментах записи) |
+| `ExtractFields`      | Извлечь выбранные поля из таблицы → новый JSONL                            |
 | `FilterObjects`      | Отфильтровать записи по значению поля → новый JSONL                      |
 | `ExtractFieldToText` | Извлечь одно поле построчно в текстовый файл                             |
 | `PreviewFile`        | Просмотреть N записей из файла (до 20)                                   |
-| `ReadFile`           | Прочитать текстовый файл (или его часть) с пагинацией через offset/limit (отрицательный offset = 0) |
+| `QueryFile`          | Отобрать и сгруппировать строки временной таблицы, получить страницу итогов |
+| `ReadFile`           | Прочитать текстовый файл (или его часть) с пагинацией через offset/limit |
 | `CountFile`          | Количество записей в файле                                               |
-| `ExportCsv`          | Экспортировать JSONL в CSV (колонки по умолчанию — объединение ключей всех записей) |
+| `ExportCsv`          | Экспортировать таблицу в CSV                                               |
 | `SaveResult`         | Скопировать файл результатов в указанное место                           |
 
 
@@ -325,7 +394,7 @@ ExportCsv("tmp/filter_x.jsonl", "C:/result/docs.csv", "name,typeName,created")
 
 | Инструмент              | Описание                                                           |
 | ----------------------- | -------------------------------------------------------------------|
-| `GetAutomationConfigs`  | Все автоматизации, включая их основную часть и C# код → JSONL-файл |
+| `GetAutomationConfigs`  | Все автоматизации, включая их основную часть и C# код → файл результатов |
 | `CreateAutomationConfig`  | Создать автоматизацию (имя, триггеры, C# код) *                  |
 | `UpdateAutomationConfig`  | Изменить автоматизацию по имени (код, триггеры, пауза) *         |
 | `DeleteAutomationConfig`  | Удалить автоматизацию по имени *                                 |
