@@ -205,7 +205,7 @@ public class AnnotationTools
             return ToolResult.Ok(
                 $"Замечание к тексту создано. ID: {remarkId}\n" +
                 $"Текст: \"{searchText}\" (стр. {matchPage}, x={match.X:F0}..{match.X + match.Width:F0})\n" +
-                $"Комментарий: {comment}");
+                $"Комментарий: {comment}", new { remarkId, documentId, searchText, comment, page = matchPage, match.X, match.Width });
         });
     }
 
@@ -417,7 +417,7 @@ public class AnnotationTools
             return ToolResult.Ok(
                 $"Замечание создано. ID: {remarkId}\n" +
                 $"Фигура: {shape}, цвет: {AnnotationBuilder.ResolveColor(color)}, страница: {page}\n" +
-                $"Позиция: ({x}, {y}), размер: {width}x{height}");
+                $"Позиция: ({x}, {y}), размер: {width}x{height}", new { remarkId, documentId, shape, color, page, x, y, width, height });
         });
     }
 
@@ -729,7 +729,7 @@ public class AnnotationTools
                 "textstickynote" or "stickynote" or "text" => AnnotationBuilder.TextStickyNote(x, y, width, height, page),
                 _ => throw new ArgumentException($"Неизвестная фигура: {shape}")
             };
-            return ToolResult.Ok($"XML-разметка:\n{xml}");
+            return ToolResult.Ok($"XML-разметка:\n{xml}", new { xml });
         }
         catch (ArgumentException ex)
         {

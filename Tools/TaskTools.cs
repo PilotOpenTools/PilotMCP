@@ -93,7 +93,7 @@ public class TaskTools
             if (hasDeadline) sb.AppendLine($"Дедлайн: {deadline} 23:59:59 (местное время)");
             if (guids.Count > 0) sb.AppendLine($"Привязана к: {string.Join(", ", guids)}");
 
-            return ToolResult.Ok(sb.ToString());
+            return ToolResult.Ok(sb.ToString(), new { taskId, typeName, initiatorPositionId, executorPositionId, deadline, attachmentIds = guids });
         });
     }
 
@@ -139,7 +139,7 @@ public class TaskTools
 
             _connection.ApplyAndWait(() => taskModifier.Apply());
 
-            return ToolResult.Ok($"Workflow создан: {workflowId}\nТип: {typeName}");
+            return ToolResult.Ok($"Workflow создан: {workflowId}\nТип: {typeName}", new { workflowId, parentId, typeName });
         });
     }
 }

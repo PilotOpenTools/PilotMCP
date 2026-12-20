@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- При релизе версию задаёт тег vX.Y.Z (release.yml передаёт -p:Version) -->
-    <Version>0.1.2</Version>
+    <Version>0.1.3</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,6 +27,8 @@
   <ItemGroup>
     <PackageReference Include="Ascon.Pilot.Server.Api" Version="26.21.0" />
     <PackageReference Include="ModelContextProtocol" Version="0.2.0-preview.1" />
+    <PackageReference Include="NetIntelligentChat.Core" Version="0.1.14" />
+    <PackageReference Include="NetIntelligentChat.Parquet" Version="0.1.14" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
     <PackageReference Include="MuPDFCore" Version="2.0.1" />
     <PackageReference Include="PDFtoImage" Version="5.2.0" />

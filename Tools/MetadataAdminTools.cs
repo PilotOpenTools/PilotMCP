@@ -44,7 +44,7 @@ public class MetadataAdminTools
                     IsPaused = isPaused,
                 });
             });
-            return ToolResult.Ok($"Автоматизация '{name}' создана. Версия метаданных: {version}.");
+            return ToolResult.Ok($"Автоматизация '{name}' создана. Версия метаданных: {version}.", new { name, version });
         });
     }
 
@@ -84,7 +84,7 @@ public class MetadataAdminTools
                 if (changed.Count == 0)
                     throw new InvalidOperationException("Не указаны поля для обновления.");
             });
-            return ToolResult.Ok($"Автоматизация '{name}' обновлена ({string.Join(", ", changed)}). Версия метаданных: {version}.");
+            return ToolResult.Ok($"Автоматизация '{name}' обновлена ({string.Join(", ", changed)}). Версия метаданных: {version}.", new { name, version, changed });
         });
     }
 
@@ -100,7 +100,7 @@ public class MetadataAdminTools
                     ?? throw new InvalidOperationException($"Автоматизация '{name}' не найдена.");
                 meta.AutomationConfig.Remove(script);
             });
-            return ToolResult.Ok($"Автоматизация '{name}' удалена. Версия метаданных: {version}.");
+            return ToolResult.Ok($"Автоматизация '{name}' удалена. Версия метаданных: {version}.", new { name, version });
         });
     }
 
@@ -114,7 +114,7 @@ public class MetadataAdminTools
         {
             var result = await _connection.WithAdminApiAsync(a => a.ValidateCSharpScriptAsync(cSharpCode!));
             if (result.IsSuccess)
-                return ToolResult.Ok("Код валиден.");
+                return ToolResult.Ok("Код валиден.", new { valid = true });
 
             var diagnostics = result.Diagnostics != null
                 ? string.Join("\n", result.Diagnostics.Select(d => $"[{d.Severity}] позиция {d.Location?.Start}: {d.Message}"))
@@ -172,7 +172,7 @@ public class MetadataAdminTools
                         parent.Children.Add(newId);
                 }
             });
-            return ToolResult.Ok($"Тип '{name}' создан (ID: {newId}). Версия метаданных: {version}.");
+            return ToolResult.Ok($"Тип '{name}' создан (ID: {newId}). Версия метаданных: {version}.", new { typeId = newId, name, version });
         });
     }
 
@@ -221,7 +221,7 @@ public class MetadataAdminTools
                 if (changed.Count == 0)
                     throw new InvalidOperationException("Не указаны поля для обновления.");
             });
-            return ToolResult.Ok($"Тип '{name}' обновлён ({string.Join(", ", changed)}). Версия метаданных: {version}.");
+            return ToolResult.Ok($"Тип '{name}' обновлён ({string.Join(", ", changed)}). Версия метаданных: {version}.", new { name, changed, version });
         });
     }
 
@@ -251,7 +251,7 @@ public class MetadataAdminTools
             var unlinkInfo = unlinkedFrom.Count > 0
                 ? $" Убран из дочерних у: {string.Join(", ", unlinkedFrom)}."
                 : "";
-            return ToolResult.Ok($"Тип '{name}' помечен удалённым.{unlinkInfo} Версия метаданных: {version}.");
+            return ToolResult.Ok($"Тип '{name}' помечен удалённым.{unlinkInfo} Версия метаданных: {version}.", new { name, version });
         });
     }
 
@@ -284,7 +284,7 @@ public class MetadataAdminTools
                 if (added.Count == 0)
                     throw new InvalidOperationException("Все указанные типы уже являются дочерними.");
             });
-            return ToolResult.Ok($"К типу '{parentTypeName}' добавлены дочерние: {string.Join(", ", added)}. Версия метаданных: {version}.");
+            return ToolResult.Ok($"К типу '{parentTypeName}' добавлены дочерние: {string.Join(", ", added)}. Версия метаданных: {version}.", new { parentTypeName, added, version });
         });
     }
 
@@ -328,7 +328,7 @@ public class MetadataAdminTools
                         : (type.Attributes.Count > 0 ? type.Attributes.Max(a => a.DisplaySortOrder) + 1 : 0),
                 });
             });
-            return ToolResult.Ok($"Атрибут '{name}' добавлен к типу '{typeName}'. Версия метаданных: {version}.");
+            return ToolResult.Ok($"Атрибут '{name}' добавлен к типу '{typeName}'. Версия метаданных: {version}.", new { typeName, name, version });
         });
     }
 
@@ -367,7 +367,7 @@ public class MetadataAdminTools
                 if (changed.Count == 0)
                     throw new InvalidOperationException("Не указаны поля для обновления.");
             });
-            return ToolResult.Ok($"Атрибут '{name}' типа '{typeName}' обновлён ({string.Join(", ", changed)}). Версия метаданных: {version}.");
+            return ToolResult.Ok($"Атрибут '{name}' типа '{typeName}' обновлён ({string.Join(", ", changed)}). Версия метаданных: {version}.", new { typeName, name, changed, version });
         });
     }
 
@@ -385,7 +385,7 @@ public class MetadataAdminTools
                     ?? throw new InvalidOperationException($"Атрибут '{name}' не найден в типе '{typeName}'.");
                 type.Attributes.Remove(attr);
             });
-            return ToolResult.Ok($"Атрибут '{name}' удалён из типа '{typeName}'. Версия метаданных: {version}.");
+            return ToolResult.Ok($"Атрибут '{name}' удалён из типа '{typeName}'. Версия метаданных: {version}.", new { typeName, name, version });
         });
     }
 
@@ -419,7 +419,7 @@ public class MetadataAdminTools
                     IsCompletionState = isCompletionState,
                 });
             });
-            return ToolResult.Ok($"Состояние '{name}' создано (ID: {stateId}). Версия метаданных: {version}.");
+            return ToolResult.Ok($"Состояние '{name}' создано (ID: {stateId}). Версия метаданных: {version}.", new { stateId, name, version });
         });
     }
 
@@ -459,7 +459,7 @@ public class MetadataAdminTools
                 if (changed.Count == 0)
                     throw new InvalidOperationException("Не указаны поля для обновления.");
             });
-            return ToolResult.Ok($"Состояние '{name}' обновлено ({string.Join(", ", changed)}). Версия метаданных: {version}.");
+            return ToolResult.Ok($"Состояние '{name}' обновлено ({string.Join(", ", changed)}). Версия метаданных: {version}.", new { name, changed, version });
         });
     }
 
@@ -490,7 +490,7 @@ public class MetadataAdminTools
 
                 state.IsDeleted = true;
             });
-            return ToolResult.Ok($"Состояние '{name}' помечено удалённым. Версия метаданных: {version}.");
+            return ToolResult.Ok($"Состояние '{name}' помечено удалённым. Версия метаданных: {version}.", new { name, version });
         });
     }
 
@@ -515,7 +515,7 @@ public class MetadataAdminTools
 
                 meta.StateMachines.Remove(m);
             });
-            return ToolResult.Ok($"Машина состояний '{machine}' удалена. Версия метаданных: {version}.");
+            return ToolResult.Ok($"Машина состояний '{machine}' удалена. Версия метаданных: {version}.", new { machine, version });
         });
     }
 
@@ -541,7 +541,7 @@ public class MetadataAdminTools
                     StateTransitions = ParseTransitions(meta, transitionsJson),
                 });
             });
-            return ToolResult.Ok($"Машина состояний '{title}' создана (ID: {machineId}). Версия метаданных: {version}.");
+            return ToolResult.Ok($"Машина состояний '{title}' создана (ID: {machineId}). Версия метаданных: {version}.", new { title, machineId, version });
         });
     }
 
@@ -573,7 +573,7 @@ public class MetadataAdminTools
                 if (changed.Count == 0)
                     throw new InvalidOperationException("Не указаны поля для обновления.");
             });
-            return ToolResult.Ok($"Машина состояний '{machine}' обновлена ({string.Join(", ", changed)}). Версия метаданных: {version}.");
+            return ToolResult.Ok($"Машина состояний '{machine}' обновлена ({string.Join(", ", changed)}). Версия метаданных: {version}.", new { machine, changed, version });
         });
     }
 

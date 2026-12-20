@@ -49,7 +49,7 @@ public class FileUploadTools
             _connection.ApplyAndWait(() => modifier.Apply(null));
 
             return ToolResult.Ok(
-                $"Файл загружен: {Path.GetFileName(filePath)} ({new FileInfo(filePath).Length} байт)\nОбъект: {objectId}");
+                $"Файл загружен: {Path.GetFileName(filePath)} ({new FileInfo(filePath).Length} байт)\nОбъект: {objectId}", new { objectId, fileName = Path.GetFileName(filePath) });
         });
     }
 }

@@ -113,6 +113,8 @@ public class DocumentTools
                 var results = isPdf
                     ? PdfTextExtractor.FindText(tempPath, searchText)
                     : XpsTextExtractor.FindText(tempPath, searchText);
+                if (CodeModeTools.Enabled)
+                    return ToolResult.Items(results.Select(b => new { b.Page, b.Text, b.X, b.Y, b.Width, b.FontSize }));
                 return XpsTextExtractor.FormatSearchResults(results, searchText,
                     isPdf ? "пункты (1/72 дюйма, PDF)" : "1/96 дюйма (XPS)");
             }
@@ -174,6 +176,18 @@ public class DocumentTools
                 ? allBlocks.Where(b => b.Page == page).ToList()
                 : allBlocks;
 
+            if (CodeModeTools.Enabled)
+            {
+                var previewOnly = page < 0 && totalPages > 3;
+                var content = string.Join("\n", filtered.Where(b => !previewOnly || b.Page == 0)
+                    .GroupBy(b => b.Page).OrderBy(g => g.Key).Select(g => FormatPageText(g, isPdf)));
+                var truncated = maxChars > 0 && content.Length > maxChars;
+                return ToolResult.Data(new
+                {
+                    documentId, totalPages, hasText = allBlocks.Count > 0, page = previewOnly ? 0 : page, preview = previewOnly,
+                    truncated, text = truncated ? content[..maxChars] : content
+                });
+            }
             if (allBlocks.Count == 0)
                 return ToolResult.Ok($"В документе {totalPages} стр., но текстового слоя нет (возможно, скан). Используйте GetDocumentPageImage.");
 
@@ -240,7 +254,7 @@ public class DocumentTools
 
     [McpServerTool, Description(
         "Извлечь весь текст со страницы документа с координатами. " +
-        "Работает с XPS и PDF документами. Результат записывается в файл (JSONL). " +
+        "Работает с XPS и PDF документами. Результат записывается в файл результатов. " +
         "Единицы координат (x, y, width, fontSize) зависят от формата: " + UnitsText)]
     public Task<string> ExtractPageText(
         [Description("GUID документа в Pilot")] string documentId,
@@ -278,7 +292,7 @@ public class DocumentTools
             var filtered = page >= 0 ? allBlocks.Where(b => b.Page == page).ToList() : allBlocks;
 
             string[] columns = ["text", "x", "y", "width", "fontSize", "page"];
-            var (path, count) = TempFiles.WriteJsonl(filtered, b => new Dictionary<string, object>
+            var (path, count) = ResultTables.Write(filtered, b => new Dictionary<string, object>
             {
                 ["text"] = b.Text,
                 ["x"] = Math.Round(b.X, 1),
@@ -368,7 +382,9 @@ public class DocumentTools
 
             return new[]
             {
-                new Content { Type = "text", Text = $"Страница {page} документа ({pngBytes.Length / 1024} KB, {effectiveDpi} DPI{(effectiveDpi < dpi ? $", снижен с {dpi}: длинная сторона не больше {MaxImageSidePx} px" : "")}). Файл: {savedPath}{coordInfo}" },
+                new Content { Type = "text", Text = CodeModeTools.Enabled
+                    ? ToolResult.Data(new { documentId, page, dpi = effectiveDpi, width = imgWidth, height = imgHeight, filePath = savedPath, size = pngBytes.Length })
+                    : $"Страница {page} документа ({pngBytes.Length / 1024} KB, {effectiveDpi} DPI{(effectiveDpi < dpi ? $", снижен с {dpi}: длинная сторона не больше {MaxImageSidePx} px" : "")}). Файл: {savedPath}{coordInfo}" },
                 new Content { Type = "image", Data = base64, MimeType = "image/png" }
             };
         }

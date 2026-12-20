@@ -298,7 +298,7 @@ public class QueryTools
         }
     }
 
-    [McpServerTool, Description("Получить дочерние объекты. Результат записывается в файл (JSONL).")]
+    [McpServerTool, Description("Получить дочерние объекты. Результат записывается в файл результатов.")]
     public Task<string> GetChildren(
         [Description("GUID родительского объекта. Корень базы: 00000001-0001-0001-0001-000000000001")] string parentId)
     {
@@ -346,13 +346,13 @@ public class QueryTools
         }
     }
 
-    [McpServerTool, Description("Получить список типов объектов и записать в файл (JSONL). Работает из кэша — не требует активного соединения.")]
+    [McpServerTool, Description("Получить список типов объектов и записать в файл результатов. Работает из кэша — не требует активного соединения.")]
     public string GetTypes()
     {
         var types = _connection.Metadata.Types;
         string[] columns = ["id", "name", "title", "hasFiles", "isProject", "kind", "attributeNames"];
 
-        var (path, count) = TempFiles.WriteJsonl(types, t => new Dictionary<string, object>
+        var (path, count) = ResultTables.Write(types, t => new Dictionary<string, object>
         {
             ["id"] = t.Id,
             ["name"] = t.Name,
@@ -360,20 +360,22 @@ public class QueryTools
             ["hasFiles"] = t.HasFiles,
             ["isProject"] = t.IsProject,
             ["kind"] = t.Kind.ToString(),
-            ["attributeNames"] = string.Join(", ", t.Attributes.Select(a => a.Name))
+            ["attributeNames"] = CodeModeTools.Enabled
+                ? t.Attributes.Select(a => a.Name).ToArray()
+                : string.Join(", ", t.Attributes.Select(a => a.Name))
         }, "types");
 
         return ToolResult.File(path, count, columns, $"{count} типов объектов");
     }
 
-    [McpServerTool, Description("Получить список всех пользователей и записать в файл (JSONL).")]
+    [McpServerTool, Description("Получить список всех пользователей и записать в файл результатов.")]
     public async Task<string> GetPeople()
     {
         _connection.EnsureConnected();
         var people = await _connection.ServerApi.LoadPeopleAsync();
         string[] columns = ["id", "login", "displayName", "email", "phone", "accountState", "isAdmin", "isDeleted", "comment", "positions"];
 
-        var (path, count) = TempFiles.WriteJsonl(people, p => new Dictionary<string, object>
+        var (path, count) = ResultTables.Write(people, p => new Dictionary<string, object>
         {
             ["id"] = p.Id,
             ["login"] = p.Login ?? "",
@@ -384,20 +386,22 @@ public class QueryTools
             ["isAdmin"] = p.IsAdmin,
             ["isDeleted"] = p.IsDeleted,
             ["comment"] = p.Comment ?? "",
-            ["positions"] = string.Join(", ", (p.Positions ?? new List<int>()).Select(pos => $"#{pos}"))
+            ["positions"] = CodeModeTools.Enabled
+                ? p.Positions?.ToArray() ?? Array.Empty<int>()
+                : string.Join(", ", (p.Positions ?? new List<int>()).Select(pos => $"#{pos}"))
         }, "people");
 
         return ToolResult.File(path, count, columns, $"{count} пользователей");
     }
 
-    [McpServerTool, Description("Получить список всех организационных единиц и записать в файл (JSONL).")]
+    [McpServerTool, Description("Получить список всех организационных единиц и записать в файл результатов.")]
     public async Task<string> GetOrganisationUnits()
     {
         _connection.EnsureConnected();
         var units = await _connection.ServerApi.LoadOrganisationUnitsAsync();
         string[] columns = ["id", "title", "kind", "parentId", "personId", "isDeleted", "isCanceled", "vicePersonIds", "groupPersonIds"];
 
-        var (path, count) = TempFiles.WriteJsonl(units, u => new Dictionary<string, object>
+        var (path, count) = ResultTables.Write(units, u => new Dictionary<string, object>
         {
             ["id"] = u.Id,
             ["title"] = u.Title ?? "",
@@ -406,8 +410,12 @@ public class QueryTools
             ["personId"] = u.Person,
             ["isDeleted"] = u.IsDeleted,
             ["isCanceled"] = u.IsCanceled,
-            ["vicePersonIds"] = string.Join(", ", (u.VicePersons ?? new List<int>()).Select(v => $"#{v}")),
-            ["groupPersonIds"] = string.Join(", ", (u.GroupPersons ?? new List<int>()).Select(g => $"#{g}"))
+            ["vicePersonIds"] = CodeModeTools.Enabled
+                ? u.VicePersons?.ToArray() ?? Array.Empty<int>()
+                : string.Join(", ", (u.VicePersons ?? new List<int>()).Select(v => $"#{v}")),
+            ["groupPersonIds"] = CodeModeTools.Enabled
+                ? u.GroupPersons?.ToArray() ?? Array.Empty<int>()
+                : string.Join(", ", (u.GroupPersons ?? new List<int>()).Select(g => $"#{g}"))
         }, "orgunits");
 
         return ToolResult.File(path, count, columns, $"{count} организационных единиц");
@@ -417,6 +425,11 @@ public class QueryTools
     public string GetUserStates()
     {
         var states = _connection.Metadata.UserStates;
+        if (CodeModeTools.Enabled)
+            return ToolResult.Items(states.Select(s => new
+            {
+                s.Id, s.Name, s.Title, s.Color, s.IsDeleted, s.IsSystemState, s.IsCompletionState
+            }));
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"Пользовательские состояния ({states.Count}):");
         foreach (var s in states)
@@ -434,6 +447,16 @@ public class QueryTools
     {
         var machines = _connection.Metadata.StateMachines;
         var stateMap = _connection.Metadata.UserStates.ToDictionary(s => s.Id, s => s.Title);
+        if (CodeModeTools.Enabled)
+            return ToolResult.Items(machines.Select(m => new
+            {
+                m.Id, m.Title,
+                transitions = m.StateTransitions?.SelectMany(pair => pair.Value.Select(t => new
+                {
+                    from = pair.Key, fromTitle = stateMap.GetValueOrDefault(pair.Key),
+                    to = t.StateTo, toTitle = stateMap.GetValueOrDefault(t.StateTo), t.DisplayName
+                })).ToArray() ?? []
+            }));
 
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"Машины состояний ({machines.Count}):");
@@ -461,7 +484,7 @@ public class QueryTools
         var automationConfigs = _connection.Metadata.AutomationConfig;
         string[] columns = ["name", "isPaused", "triggers", "cSharpCode",];
 
-        var (path, count) = TempFiles.WriteJsonl(automationConfigs, cnf => new Dictionary<string, object>
+        var (path, count) = ResultTables.Write(automationConfigs, cnf => new Dictionary<string, object>
         {
             ["name"] = cnf.Name,
             ["isPaused"] = cnf.IsPaused,
@@ -474,6 +497,6 @@ public class QueryTools
 
     private (string path, int count) WriteObjects(IList<DObject> objects, string prefix)
     {
-        return TempFiles.WriteJsonl(objects, obj => Helpers.ObjectToDict(_connection.Metadata, obj), prefix);
+        return ResultTables.Write(objects, obj => Helpers.ObjectToDict(_connection.Metadata, obj), prefix);
     }
 }

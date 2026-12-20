@@ -27,7 +27,17 @@ public class McpTestClient : IAsyncDisposable
 
     private McpTestClient() { }
 
-    public static async Task<McpTestClient> CreateAsync(int timeoutMs = 15000)
+    // Интеграционные тесты с базой вызывают инструменты напрямую.
+    public static Task<McpTestClient> CreateAsync(int timeoutMs = 15000) =>
+        StartAsync(timeoutMs, "false", offline: false, readOnly: false);
+
+    public static Task<McpTestClient> CreateReadOnlyAsync() =>
+        StartAsync(15000, "true", offline: false, readOnly: true);
+
+    public static Task<McpTestClient> CreateOfflineAsync(string? codeMode = null, bool readOnly = false) =>
+        StartAsync(15000, codeMode, offline: true, readOnly: readOnly);
+
+    private static async Task<McpTestClient> StartAsync(int timeoutMs, string? codeMode, bool offline, bool readOnly)
     {
         var client = new McpTestClient();
 
@@ -44,13 +54,17 @@ public class McpTestClient : IAsyncDisposable
             StandardInputEncoding = Encoding.UTF8,
         };
 
-        var envVars = new[] { "PILOT_SERVER_URL", "PILOT_LOGIN", "PILOT_PASSWORD", "PILOT_DATABASE", "PILOT_LICENSE_TYPE", "PILOT_READONLY", "PILOT_ADMIN_LOGIN", "PILOT_ADMIN_PASSWORD" };
-        foreach (var key in envVars)
+        // ProcessStartInfo наследует окружение. Для проверок протокола исключаем подключение к реальной базе.
+        if (offline)
         {
-            var val = Environment.GetEnvironmentVariable(key);
-            if (!string.IsNullOrEmpty(val))
-                psi.Environment[key] = val;
+            foreach (var key in psi.Environment.Keys.Where(k => k.StartsWith("PILOT_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("EZRAG_", StringComparison.OrdinalIgnoreCase)).ToArray())
+                psi.Environment.Remove(key);
+            psi.Environment["PILOT_READONLY"] = readOnly ? "true" : "false";
         }
+
+        if (readOnly) psi.Environment["PILOT_READONLY"] = "true";
+        if (codeMode != null)
+            psi.Environment["PILOT_CODE_MODE"] = codeMode;
 
         client._process = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start PilotMCP process");
@@ -90,6 +104,12 @@ public class McpTestClient : IAsyncDisposable
         return client;
     }
 
+    public async Task<JsonArray> ListToolsAsync()
+    {
+        var response = await SendRequestInternalAsync("tools/list", new JsonObject(), 15000);
+        return response["result"]!["tools"]!.AsArray();
+    }
+
     public async Task<ToolCallResult> CallToolAsync(string toolName, JsonObject? arguments = null, int timeoutMs = 30000)
     {
         if (!_initialized)
@@ -105,6 +125,8 @@ public class McpTestClient : IAsyncDisposable
                 ["arguments"] = args
             }, timeoutMs);
 
+            if (response["error"] is JsonObject error)
+                return new ToolCallResult { IsError = true, RawText = error.ToJsonString() };
             var result = response["result"]?.AsObject();
             var isError = result?["isError"]?.GetValue<bool>() ?? false;
             var content = result?["content"]?.AsArray();

@@ -25,6 +25,13 @@ public class SettingsTools
             // Полный список режем коротко, а при запросе конкретного ключа показываем значение целиком (до 4000 символов).
             var limit = string.IsNullOrEmpty(key) ? 200 : 4000;
             var settings = await _connection.ServerApi.GetPersonalSettingsAsync(string.IsNullOrEmpty(key) ? null! : key);
+            if (CodeModeTools.Enabled)
+                return ToolResult.Data(new
+                {
+                    settings = settings?.PersonalSettings?.ToDictionary(p => p.Key,
+                        p => p.Value?.Values?.ToDictionary(v => v.Key,
+                            v => v.Value?.Length > 200 ? v.Value[..200] + "..." : v.Value))
+                });
 
             var sb = new StringBuilder();
             sb.AppendLine("Персональные настройки:");
@@ -61,6 +68,13 @@ public class SettingsTools
         return ToolRunner.RunAsync(_connection, "GetCommonSettings", "", async () =>
         {
             var settings = await _connection.ServerApi.GetCommonSettingsAsync();
+            if (CodeModeTools.Enabled)
+                return ToolResult.Data(new
+                {
+                    settings = settings?.CommonSettings?.ToDictionary(p => p.Key,
+                        p => p.Value?.Values?.ToDictionary(v => v.Key,
+                            v => v.Value?.Length > 200 ? v.Value[..200] + "..." : v.Value))
+                });
 
             var sb = new StringBuilder();
             sb.AppendLine("Общие настройки базы:");
@@ -126,11 +140,11 @@ public class CommandTools
 
             if (outcome is not { } res)
                 return ToolResult.Ok(
-                    $"Команда '{commandName}' отправлена, но результат от сервера не получен за 15 с. RequestId: {requestId}");
+                    $"Команда '{commandName}' отправлена, но результат от сервера не получен за 15 с. RequestId: {requestId}", new { commandName, requestId, pending = true });
 
             var text = FormatCommandData(res.Data);
             return res.Success
-                ? ToolResult.Ok($"Команда '{commandName}' выполнена. RequestId: {requestId}" + (text.Length > 0 ? $"{Environment.NewLine}Результат: {text}" : ""))
+                ? ToolResult.Ok($"Команда '{commandName}' выполнена. RequestId: {requestId}" + (text.Length > 0 ? $"{Environment.NewLine}Результат: {text}" : ""), new { commandName, requestId, result = text })
                 : ToolResult.Error($"Команда '{commandName}' завершилась ошибкой. RequestId: {requestId}" + (text.Length > 0 ? $"{Environment.NewLine}{text}" : ""));
         });
     }

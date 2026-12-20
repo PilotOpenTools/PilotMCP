@@ -19,7 +19,7 @@ public class ConnectionTools
     public string GetDatabaseInfo()
     {
         var info = _connection.DatabaseInfo;
-        return ToolResult.Ok($"База: {_connection.DatabaseName}, версия метаданных: {info.MetadataVersion}");
+        return ToolResult.Ok($"База: {_connection.DatabaseName}, версия метаданных: {info.MetadataVersion}", new { database = _connection.DatabaseName, info.MetadataVersion });
     }
 }
 
@@ -58,7 +58,7 @@ public class ObjectTools
         var modifier = _connection.CreateModifier();
         change(modifier.EditObject(guid));
         if (modifier.AnyChanges()) _connection.ApplyAndWait(() => modifier.Apply(null));
-        return ToolResult.Ok(okMessage);
+        return ToolResult.Ok(okMessage, new { objectId });
     }
 
     [McpServerTool, Description("Получить один объект по GUID. brief=true для краткой сводки (id, тип, имя, количество детей/файлов). Для массовых запросов используйте search или get_children.")]
@@ -75,7 +75,32 @@ public class ObjectTools
             if (objects == null || objects.Count == 0)
                 return ToolResult.Error($"Объект {objectId} не найден.");
 
+            if (CodeModeTools.Enabled)
+                return ObjectJson(objects[0], brief);
             return brief ? FormatObjectBrief(objects[0]) : FormatObjectFull(objects[0]);
+        });
+    }
+
+    [McpServerTool(ReadOnly = true), Description(
+        "Схема типа по GUID объекта за один вызов. JSON: typeId, typeName, title, attributes (массив полей name, title, type, obligatory, service). " +
+        "Для анализа структуры используй вместо последовательных GetObject и GetType.")]
+    public Task<string> GetTypeSchema([Description("GUID объекта Pilot")] string objectId)
+    {
+        if (!Guid.TryParse(objectId, out var guid) || guid == Guid.Empty)
+            return Task.FromResult(ToolResult.Error("Требуется непустой GUID объекта (objectId)."));
+
+        return ToolRunner.RunAsync(_connection, nameof(GetTypeSchema), $"obj={guid}", async () =>
+        {
+            var objects = await _connection.ServerApi.GetObjectsAsync(new[] { guid });
+            var obj = objects?.SingleOrDefault(o => o.Id == guid);
+            if (obj == null)
+                return ToolResult.Error("Объект не найден или недоступен.");
+
+            var type = _connection.Metadata.Types.SingleOrDefault(t => t.Id == obj.TypeId);
+            if (type == null)
+                return ToolResult.Error($"Тип с ID {obj.TypeId} отсутствует в метаданных.");
+
+            return TypeJson(type);
         });
     }
 
@@ -89,7 +114,7 @@ public class ObjectTools
         if (type == null)
             return ToolResult.Error($"Тип '{typeName}' не найден.");
 
-        return FormatType(type);
+        return CodeModeTools.Enabled ? TypeJson(type) : FormatType(type);
     }
 
     [McpServerTool, Description("Создать новый объект в Pilot с одним начальным атрибутом. Атрибут должен быть определён в типе; значение разбирается по типу атрибута (числа и даты — в инвариантном формате, например 12.5 и 2025-01-31T10:00:00Z; Boolean — true/false; OrgUnit — id через запятую). Для установки дополнительных атрибутов вызовите SetAttribute несколько раз.")]
@@ -119,7 +144,7 @@ public class ObjectTools
                 [attributeName] = Helpers.BuildTypedValue(attr, attributeValue)
             };
             var newId = Helpers.CreateChildObject(_connection, parentGuid, type.Id, attrs);
-            return ToolResult.Ok($"Объект создан. ID: {newId}");
+            return ToolResult.Ok($"Объект создан. ID: {newId}", new { objectId = newId, parentId, typeName });
         });
     }
 
@@ -140,6 +165,17 @@ public class ObjectTools
             var obj = objects[0];
             if (!obj.Attributes.TryGetValue(attributeName, out var val))
                 return ToolResult.Error($"Атрибут '{attributeName}' не найден. Доступные: {string.Join(", ", obj.Attributes.Keys)}");
+
+            if (CodeModeTools.Enabled)
+            {
+                if (val?.Value is string text && text.Length > 10000)
+                {
+                    var file = TempFiles.NewPath("attr");
+                    File.WriteAllText(file, text);
+                    return ToolResult.Data(new { objectId, attributeName, length = text.Length, filePath = file });
+                }
+                return ToolResult.Data(new { objectId, attributeName, value = Helpers.AttributeValue(val) });
+            }
 
             var fullValue = Helpers.FormatDValue(val, maxLength: 0);
             if (string.IsNullOrEmpty(fullValue))
@@ -187,7 +223,7 @@ public class ObjectTools
             if (modifier.AnyChanges())
                 _connection.ApplyAndWait(() => modifier.Apply(null));
 
-            return ToolResult.Ok($"Атрибут \"{attributeName}\" объекта {objectId} установлен в \"{attributeValue}\".");
+            return ToolResult.Ok($"Атрибут \"{attributeName}\" объекта {objectId} установлен в \"{attributeValue}\".", new { objectId, attributeName });
         });
     }
 
@@ -205,7 +241,7 @@ public class ObjectTools
             if (modifier.AnyChanges())
                 _connection.ApplyAndWait(() => modifier.Apply(null));
 
-            return ToolResult.Ok($"Объект {objectId} удалён (перемещён в корзину).");
+            return ToolResult.Ok($"Объект {objectId} удалён (перемещён в корзину).", new { objectId, deleted = true });
         });
     }
 
@@ -236,7 +272,7 @@ public class ObjectTools
             if (modifier.AnyChanges())
                 _connection.ApplyAndWait(() => modifier.Apply(null));
 
-            return ToolResult.Ok($"Объект {objectId} восстановлен из корзины.");
+            return ToolResult.Ok($"Объект {objectId} восстановлен из корзины.", new { objectId, deleted = false });
         });
     }
 
@@ -251,7 +287,7 @@ public class ObjectTools
                 return ToolResult.Error($"Некорректный GUID: {fileBodyId}");
 
             var offset = Helpers.DownloadToFile(_connection.FileApi, bodyId, savePath);
-            return ToolResult.Ok($"Файл сохранён: {savePath} ({offset} байт)");
+            return ToolResult.Ok($"Файл сохранён: {savePath} ({offset} байт)", new { savePath, size = offset });
         });
     }
 
@@ -276,7 +312,7 @@ public class ObjectTools
             var modifier = _connection.CreateModifier();
             modifier.Move(guid, parentGuid);
             if (modifier.AnyChanges()) _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Объект {objectId} перемещён в {newParentId}.");
+            return ToolResult.Ok($"Объект {objectId} перемещён в {newParentId}.", new { objectId, newParentId });
         });
     }
 
@@ -332,7 +368,7 @@ public class ObjectTools
             var modifier = _connection.CreateModifier();
             modifier.EditObject(guid).MakeSecret();
             if (modifier.AnyChanges()) _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Объект {objectId} помечен как секретный.");
+            return ToolResult.Ok($"Объект {objectId} помечен как секретный.", new { objectId, secret = true });
         });
     }
 
@@ -348,7 +384,7 @@ public class ObjectTools
             var modifier = _connection.CreateModifier();
             modifier.EditObject(guid).MakePublic();
             if (modifier.AnyChanges()) _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Секретность объекта {objectId} снята.");
+            return ToolResult.Ok($"Секретность объекта {objectId} снята.", new { objectId, secret = false });
         });
     }
 
@@ -367,7 +403,7 @@ public class ObjectTools
             var modifier = _connection.CreateModifier();
             modifier.EditObject(objGuid).DeleteFile(fGuid);
             if (modifier.AnyChanges()) _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Файл {fileId} удалён из объекта {objectId}.");
+            return ToolResult.Ok($"Файл {fileId} удалён из объекта {objectId}.", new { objectId, fileId });
         });
     }
 
@@ -385,7 +421,7 @@ public class ObjectTools
             var modifier = _connection.CreateModifier();
             modifier.EditObject(guid).AddSubscriber(personId);
             if (modifier.AnyChanges()) _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Пользователь #{personId} подписан на объект {objectId}.");
+            return ToolResult.Ok($"Пользователь #{personId} подписан на объект {objectId}.", new { objectId, personId, subscribed = true });
         });
     }
 
@@ -403,7 +439,7 @@ public class ObjectTools
             var modifier = _connection.CreateModifier();
             modifier.EditObject(guid).RemoveSubscriber(personId);
             if (modifier.AnyChanges()) _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Пользователь #{personId} отписан от объекта {objectId}.");
+            return ToolResult.Ok($"Пользователь #{personId} отписан от объекта {objectId}.", new { objectId, personId, subscribed = false });
         });
     }
 
@@ -458,7 +494,7 @@ public class ObjectTools
             return ToolResult.Ok(
                 $"Состояние объекта {objectId} изменено на '{stateName}'.\n" +
                 $"Атрибут: {stateAttributeName}, было: {currentStateStr}, стало: {stateGuid}.\n" +
-                $"Changeset: {changesetId}");
+                $"Changeset: {changesetId}", new { objectId, stateName, stateAttributeName, stateId = stateGuid, changesetId });
         });
     }
 
@@ -474,7 +510,7 @@ public class ObjectTools
             var size = Helpers.MeasureArchiveFile(_connection.FileApi, bodyId);
             if (size == 0)
                 return ToolResult.Error($"Файл {fileBodyId} в архиве не найден или пуст (прочитано 0 байт).");
-            return ToolResult.Ok($"Размер файла {fileBodyId} в архиве: {size} байт.");
+            return ToolResult.Ok($"Размер файла {fileBodyId} в архиве: {size} байт.", new { fileBodyId, size });
         });
     }
 
@@ -496,7 +532,7 @@ public class ObjectTools
                         return ToolResult.Error($"Файл {bodyId} в архиве пуст или отсутствует (скачано 0 байт).");
 
                     var md5 = Helpers.ComputeFileMd5(tempPath);
-                    return ToolResult.Ok($"MD5 файла {bodyId} из архива: {md5} (размер: {size} байт)");
+                    return ToolResult.Ok($"MD5 файла {bodyId} из архива: {md5} (размер: {size} байт)", new { bodyId, md5, size });
                 }
                 finally
                 {
@@ -509,11 +545,92 @@ public class ObjectTools
                     $"Файл не найден: {fileBodyIdOrPath}. Укажите GUID тела файла (Body.Id) или путь к существующему локальному файлу.");
 
             var hash = Helpers.ComputeFileMd5(fileBodyIdOrPath);
-            return ToolResult.Ok($"MD5 файла {fileBodyIdOrPath}: {hash} (размер: {new FileInfo(fileBodyIdOrPath).Length} байт)");
+            return ToolResult.Ok($"MD5 файла {fileBodyIdOrPath}: {hash} (размер: {new FileInfo(fileBodyIdOrPath).Length} байт)", new { filePath = fileBodyIdOrPath, md5 = hash, size = new FileInfo(fileBodyIdOrPath).Length });
         });
     }
 
     // --- inline formatters ---
+
+    private static string TypeJson(MType type)
+    {
+        return System.Text.Json.JsonSerializer.Serialize(new
+        {
+            status = "ok",
+            typeId = type.Id,
+            typeName = type.Name,
+            title = type.Title,
+            hasFiles = type.HasFiles,
+            isProject = type.IsProject,
+            attributes = type.Attributes.Select(a => new
+            {
+                name = a.Name,
+                title = a.Title,
+                type = a.Type.ToString(),
+                obligatory = a.Obligatory,
+                service = a.IsService
+            })
+        });
+    }
+
+    // Не раскрываем содержимое бинарных атрибутов и не превращаем числа и массивы в текст.
+    private string ObjectJson(DObject obj, bool brief)
+    {
+        var snapshot = obj.ActualFileSnapshot;
+        var fields = new Dictionary<string, object?>
+        {
+            ["id"] = obj.Id,
+            ["name"] = Helpers.GetDisplayName(obj, _connection.Metadata),
+            ["typeId"] = obj.TypeId,
+            ["typeName"] = Helpers.GetTypeName(_connection.Metadata, obj.TypeId),
+            ["parentId"] = obj.ParentId,
+            ["created"] = obj.Created,
+            ["state"] = obj.StateInfo?.State.ToString(),
+            ["childrenCount"] = obj.Children.Count,
+            ["filesCount"] = snapshot.Files.Count,
+            ["attributesCount"] = obj.Attributes.Count,
+            ["relationsCount"] = obj.Relations.Count
+        };
+        if (brief) return ToolResult.Data(fields);
+
+        fields["creatorId"] = obj.CreatorId;
+        fields["lastChange"] = obj.LastChange;
+        fields["isSecret"] = obj.SecretInfo.IsSecret;
+        if (obj.SecretInfo.IsSecret)
+            fields["secret"] = new { obj.SecretInfo.SecretParentId, obj.SecretInfo.SecretChangedBy, obj.SecretInfo.SecretChangedTimestamp };
+        if (obj.StateInfo != null)
+            fields["stateInfo"] = new { obj.StateInfo.Date, obj.StateInfo.PersonId, obj.StateInfo.PositionId };
+        fields["context"] = obj.Context;
+        fields["subscribers"] = obj.Subscribers;
+        fields["attributes"] = obj.Attributes.ToDictionary(a => a.Key, a =>
+            a.Value?.Value is string text ? Helpers.Truncate(text, 500) : Helpers.AttributeValue(a.Value));
+        fields["children"] = obj.Children.Take(20).Select(c => new
+        {
+            id = c.ObjectId, c.TypeId, typeName = Helpers.GetTypeName(_connection.Metadata, c.TypeId)
+        });
+        fields["files"] = snapshot.Files.Select(f => new
+        {
+            f.Name, bodyId = f.Body.Id, f.Body.Size, f.Body.Created, f.Body.Modified, f.IsDeleted,
+            f.HasInjections, f.HasSignatures, signatureCount = f.SignatureRequests?.Count ?? 0
+        });
+        fields["snapshot"] = new { snapshot.Created, snapshot.CreatorId };
+        fields["previousSnapshotsCount"] = obj.PreviousFileSnapshots.Count;
+        fields["previousSnapshots"] = obj.PreviousFileSnapshots.Take(10).Select(s => new
+        {
+            s.Created, s.CreatorId, s.IsDeleted, s.Reason, filesCount = s.Files.Count
+        });
+        fields["relations"] = obj.Relations.Take(20).Select(r => new
+        {
+            r.Id, type = r.Type.ToString(), r.TargetId, r.Name, r.VersionId
+        });
+        fields["historyCount"] = obj.HistoryItems.Count;
+        fields["accessCount"] = obj.Access.Count;
+        fields["access"] = obj.Access.Take(20).Select(a => new
+        {
+            a.OrgUnitId, level = a.Access.AccessLevel.ToString(), type = a.Access.Type.ToString(),
+            inheritance = a.Access.Inheritance.ToString(), a.InheritanceSource
+        });
+        return ToolResult.Data(fields);
+    }
 
     private string FormatObjectBrief(DObject obj)
     {
@@ -707,7 +824,7 @@ public class SignatureTools
             if (!modifier.AnyChanges())
                 return ToolResult.Error("Нет изменений для применения: запрос на подпись не добавлен.");
             _connection.ApplyAndWait(() => modifier.Apply(null));
-            return ToolResult.Ok($"Запрос на подпись добавлен: позиция #{positionId}, роль: {role}.");
+            return ToolResult.Ok($"Запрос на подпись добавлен: позиция #{positionId}, роль: {role}.", new { objectId, positionId, role, fileName });
         });
     }
 }

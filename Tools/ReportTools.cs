@@ -120,11 +120,14 @@ public class ReportTools
                 .FirstOrDefault(t => t.Name == ReportFolderTypeName)?.Id ?? -1;
 
             var sb = new StringBuilder();
+            List<object>? rows = CodeModeTools.Enabled ? new() : null;
             sb.AppendLine($"Папка отчётов:");
             sb.AppendLine($"  ID: {folder.Id}");
             sb.AppendLine();
 
-            await ListReportsRecursiveAsync(folder, sb, reportFolderTypeId, indent: 0);
+            await ListReportsRecursiveAsync(folder, sb, reportFolderTypeId, rows, indent: 0);
+            if (rows != null)
+                return ToolResult.Data(new { rootId = folder.Id, count = rows.Count, items = rows });
 
             sb.AppendLine();
             sb.AppendLine("Для чтения отчёта: GetReport(<GUID>)");
@@ -137,7 +140,7 @@ public class ReportTools
     /// <summary>
     /// Рекурсивно обходит папки отчётов и выводит содержимое.
     /// </summary>
-    private async Task ListReportsRecursiveAsync(DObject folder, StringBuilder sb, int reportFolderTypeId, int indent)
+    private async Task ListReportsRecursiveAsync(DObject folder, StringBuilder sb, int reportFolderTypeId, List<object>? rows, int indent)
     {
         if (!folder.Children.Any())
         {
@@ -152,7 +155,8 @@ public class ReportTools
         {
             var name = Helpers.GetDisplayName(child);
             sb.AppendLine($"{new string(' ', indent * 2)}[Папка] {name} ({child.Id})");
-            await ListReportsRecursiveAsync(child, sb, reportFolderTypeId, indent + 1);
+            rows?.Add(new { child.Id, parentId = folder.Id, name, isFolder = true });
+            await ListReportsRecursiveAsync(child, sb, reportFolderTypeId, rows, indent + 1);
         }
 
         foreach (var child in children.Where(c => c.TypeId != reportFolderTypeId))
@@ -162,6 +166,7 @@ public class ReportTools
                 .Any(f => f.Name.EndsWith(".repx", StringComparison.OrdinalIgnoreCase));
             var repxInfo = hasRepx ? " [.repx]" : "";
             sb.AppendLine($"{new string(' ', indent * 2)}  - {child.Id}: {name}{repxInfo}");
+            rows?.Add(new { child.Id, parentId = folder.Id, name, isFolder = false, hasRepx });
         }
     }
 
@@ -207,6 +212,8 @@ public class ReportTools
 
             if (content.Length > 15000)
             {
+                if (CodeModeTools.Enabled)
+                    return ToolResult.Data(new { objectId, fileName = repxFile.Name, length = content.Length, filePath = savePath });
                 return ToolResult.Ok(
                     $"Отчёт {repxFile.Name} ({content.Length} символов) сохранён: {savePath}\n" +
                     "Файл большой. Используйте PreviewFile для просмотра начала, " +
@@ -215,6 +222,8 @@ public class ReportTools
             else
             {
                 try { File.Delete(savePath); } catch { }
+                if (CodeModeTools.Enabled)
+                    return ToolResult.Data(new { objectId, fileName = repxFile.Name, length = content.Length, content });
                 return ToolResult.Ok($"Отчёт {repxFile.Name} ({content.Length} символов):\n\n{content}");
             }
         });
@@ -267,7 +276,7 @@ public class ReportTools
                 DeleteTemp(tempPath);
             }
 
-            return ToolResult.Ok($"Отчёт {repxFile.Name} обновлён ({repxContent.Length} символов).");
+            return ToolResult.Ok($"Отчёт {repxFile.Name} обновлён ({repxContent.Length} символов).", new { objectId, fileName = repxFile.Name, length = repxContent.Length });
         });
     }
 
@@ -355,7 +364,7 @@ public class ReportTools
             }
 
             return ToolResult.Ok(
-                $"Отчёт создан: {reportName}\nID: {newId}\nФайл: {fileName}");
+                $"Отчёт создан: {reportName}\nID: {newId}\nФайл: {fileName}", new { objectId = newId, reportName, fileName });
         });
     }
 
@@ -379,6 +388,8 @@ public class ReportTools
                 return ToolResult.Error($"Папка с примерами не найдена: {SamplesDir}");
 
             var files = Directory.GetFiles(SamplesDir, "*.repx");
+            if (CodeModeTools.Enabled)
+                return ToolResult.Items(files.OrderBy(f => f).Select(f => Path.GetFileNameWithoutExtension(f)));
             if (files.Length == 0)
                 return ToolResult.Ok("Примеры отчётов не найдены.");
 
@@ -427,6 +438,12 @@ public class ReportTools
             }
 
             var content = File.ReadAllText(path, Encoding.UTF8);
+            if (CodeModeTools.Enabled)
+                return ToolResult.Data(new
+                {
+                    name = Path.GetFileNameWithoutExtension(path), length = content.Length, filePath = path,
+                    content = content.Length <= 15000 ? content : null, reference = ReportApiReference
+                });
 
             var sb = new StringBuilder();
             sb.AppendLine($"Пример отчёта: {Path.GetFileNameWithoutExtension(path)}");

@@ -58,7 +58,7 @@ public class PeopleAdminTools
                 var result = await admin.ChangePeopleAsync(_connection.DatabaseName, new DPersonChangeset(change));
                 return result.ChangedPeople.FirstOrDefault() ?? person;
             });
-            return ToolResult.Ok($"Пользователь '{login}' создан (ID: {created.Id}).");
+            return ToolResult.Ok($"Пользователь '{login}' создан (ID: {created.Id}).", new { personId = created.Id, login });
         });
     }
 
@@ -115,7 +115,7 @@ public class PeopleAdminTools
                 await admin.ChangePeopleAsync(_connection.DatabaseName, new DPersonChangeset(change));
                 return null;
             });
-            return ToolResult.Ok($"Пользователь '{login}' обновлён ({string.Join(", ", changed)}).");
+            return ToolResult.Ok($"Пользователь '{login}' обновлён ({string.Join(", ", changed)}).", new { login, changed });
         });
     }
 
@@ -137,7 +137,7 @@ public class PeopleAdminTools
                 await admin.ChangePeopleAsync(_connection.DatabaseName, new DPersonChangeset(new DPersonChangeData(old, updated)));
                 return null;
             });
-            return ToolResult.Ok($"Пользователь '{login}' помечен удалённым.");
+            return ToolResult.Ok($"Пользователь '{login}' помечен удалённым.", new { login, deleted = true });
         });
     }
 
@@ -180,7 +180,7 @@ public class PeopleAdminTools
                     throw new InvalidOperationException("Сервер не вернул ID новой оргединицы.");
                 return result.CreatedId.Value;
             });
-            return ToolResult.Ok($"Оргединица '{title}' создана (ID: {createdId}, родитель #{parentId}).");
+            return ToolResult.Ok($"Оргединица '{title}' создана (ID: {createdId}, родитель #{parentId}).", new { unitId = createdId, title, parentId });
         });
     }
 
@@ -216,7 +216,7 @@ public class PeopleAdminTools
                 });
                 return null;
             });
-            return ToolResult.Ok($"Оргединица #{unitId} обновлена ({string.Join(", ", changed)}).");
+            return ToolResult.Ok($"Оргединица #{unitId} обновлена ({string.Join(", ", changed)}).", new { unitId, changed });
         });
     }
 
@@ -250,7 +250,7 @@ public class PeopleAdminTools
                 });
                 return null;
             });
-            return ToolResult.Ok($"Оргединица #{unitId} помечена удалённой.");
+            return ToolResult.Ok($"Оргединица #{unitId} помечена удалённой.", new { unitId, deleted = true });
         });
     }
 
@@ -281,7 +281,7 @@ public class PeopleAdminTools
                 await admin.MoveOrganisationUnitsAsync(_connection.DatabaseName, ids, newParentId);
                 return null;
             });
-            return ToolResult.Ok($"Оргединицы {string.Join(", ", ids.Select(i => $"#{i}"))} перемещены к родителю #{newParentId}.");
+            return ToolResult.Ok($"Оргединицы {string.Join(", ", ids.Select(i => $"#{i}"))} перемещены к родителю #{newParentId}.", new { unitIds = ids, parentId = newParentId });
         });
     }
 
@@ -306,7 +306,7 @@ public class PeopleAdminTools
                 });
                 return null;
             });
-            return ToolResult.Ok($"Пользователь #{personId} назначен на должность #{positionId}.");
+            return ToolResult.Ok($"Пользователь #{personId} назначен на должность #{positionId}.", new { personId, positionId });
         });
     }
 
@@ -331,7 +331,7 @@ public class PeopleAdminTools
                 });
                 return unit.Person;
             });
-            return ToolResult.Ok($"Должность #{positionId} освобождена (снят пользователь #{removedPersonId}).");
+            return ToolResult.Ok($"Должность #{positionId} освобождена (снят пользователь #{removedPersonId}).", new { positionId, removedPersonId });
         });
     }
 

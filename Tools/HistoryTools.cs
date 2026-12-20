@@ -26,21 +26,28 @@ public class HistoryTools
             if (objects == null || objects.Count == 0)
                 return ToolResult.Error($"Объект {objectId} не найден.");
 
+            if (CodeModeTools.Enabled && (skip < 0 || count < 1))
+                return ToolResult.Error("Нужны skip >= 0 и count > 0.");
             var historyIds = objects[0].HistoryItems;
             if (historyIds == null || historyIds.Count == 0)
-                return ToolResult.Ok("История изменений пуста (нет HistoryItems у объекта).");
+                return CodeModeTools.Enabled ? ToolResult.Page(Array.Empty<object>(), 0, skip) : ToolResult.Ok("История изменений пуста (нет HistoryItems у объекта).");
 
             var items = await _connection.ServerApi.GetHistoryItemsAsync(historyIds.ToArray());
             var all = items.ToList();
 
             if (all.Count == 0)
-                return ToolResult.Ok("История изменений пуста.");
+                return CodeModeTools.Enabled ? ToolResult.Page(Array.Empty<object>(), 0, skip) : ToolResult.Ok("История изменений пуста.");
 
             var sorted = all.OrderByDescending(i => i.Created).ToList();
             var page = sorted.Skip(skip).Take(count).ToList();
 
             var people = await _connection.ServerApi.LoadPeopleAsync();
             var personMap = people.ToDictionary(p => p.Id, p => p.DisplayName ?? p.Login ?? $"#{p.Id}");
+            if (CodeModeTools.Enabled)
+                return ToolResult.Page(page.Select(item => new
+                {
+                    item.Created, item.CreatorId, creator = personMap.GetValueOrDefault(item.CreatorId), item.Reason
+                }).ToArray(), all.Count, skip);
 
             var sb = new StringBuilder();
             sb.AppendLine($"История объекта {objectId} ({page.Count} из {all.Count}, skip={skip}):");
@@ -75,7 +82,7 @@ public class HistoryTools
 
             var changesets = await _connection.ServerApi.GetChangesetsAsync(first, last);
 
-            var (path, count) = TempFiles.WriteJsonl(changesets, cs => new Dictionary<string, object>
+            var (path, count) = ResultTables.Write(changesets, cs => new Dictionary<string, object>
             {
                 ["id"] = cs.Id,
                 ["identity"] = cs.Identity.ToString(),

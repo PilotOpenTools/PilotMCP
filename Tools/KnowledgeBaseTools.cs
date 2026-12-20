@@ -118,7 +118,10 @@ public class KnowledgeBaseTools
             if (uploadedIds.Count > 0) sb.Append($"Состояние: KnowledgeBaseStatus(objectId=\"{root}\"). Искать по базе нужно через MCP-сервер EzRag.");
             if (report.Count > 0) sb.Append("\nНе загружены:\n" + string.Join("\n", report));
             if (unreadable.Length > 0) sb.Append("\n" + unreadable);
-            return ToolResult.Ok(sb.ToString().Trim());
+            return ToolResult.Ok(sb.ToString().Trim(), new
+            {
+                objectId, added, replaced, skipped = skipped + quota.UpToDate, failed, queued, found.Truncated
+            });
         });
     }
 
@@ -144,6 +147,12 @@ public class KnowledgeBaseTools
                 if (only is { } wanted && wanted != id) continue;
                 mine.Add((id, f));
             }
+            if (CodeModeTools.Enabled)
+                return ToolResult.Items(mine.Select(item => new
+                {
+                    objectId = item.Object, item.File.Name, item.File.Status, item.File.Stage,
+                    item.File.Chunks, item.File.Pages, item.File.Error
+                }));
             if (mine.Count == 0)
                 return ToolResult.Ok(only == null ? "Файлов Pilot в базе знаний нет." : $"Файлов объекта {only} в базе знаний нет. Загрузить: KnowledgeBaseIndexObject.");
 
@@ -195,9 +204,9 @@ public class KnowledgeBaseTools
                 .Where(f => KnowledgeBaseNames.TryParse(f.Name, out var owner, out _) && targets.Contains(owner))
                 .Select(f => f.Id).ToList();
             if (ids.Count == 0)
-                return ToolResult.Ok("В базе знаний нет файлов этого объекта.");
+                return ToolResult.Ok("В базе знаний нет файлов этого объекта.", new { objectId, deleted = 0 });
             var deleted = await _ezrag.DeleteAsync(ids);
-            return ToolResult.Ok($"Убрано из базы знаний файлов: {deleted}" + (recursive ? $" (объектов проверено: {targets.Count})" : "") + ". В Pilot ничего не изменено.");
+            return ToolResult.Ok($"Убрано из базы знаний файлов: {deleted}" + (recursive ? $" (объектов проверено: {targets.Count})" : "") + ". В Pilot ничего не изменено.", new { objectId, deleted });
         });
     }
 

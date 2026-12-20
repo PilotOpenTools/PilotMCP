@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ascon.Pilot.Common;
 using Ascon.Pilot.DataClasses;
 using Ascon.Pilot.Server.Api.Contracts;
@@ -6,6 +7,9 @@ namespace PilotMCP;
 
 internal static partial class Helpers
 {
+    internal static object? AttributeValue(DValue? value) =>
+        value?.Value is byte[] bytes ? new { byteLength = bytes.Length } : value?.Value;
+
     private static readonly string TempDocDir = Path.Combine(Path.GetTempPath(), "pilot-mcp");
 
     /// <summary>
@@ -60,7 +64,9 @@ internal static partial class Helpers
         // Flatten attributes
         var attrs = new Dictionary<string, object>();
         foreach (var attr in obj.Attributes)
-            attrs[attr.Key] = FormatDValue(attr.Value);
+            attrs[attr.Key] = CodeModeTools.Enabled
+                ? JsonSerializer.SerializeToElement(AttributeValue(attr.Value))
+                : FormatDValue(attr.Value);
         dict["attributes"] = attrs;
 
         return dict;
