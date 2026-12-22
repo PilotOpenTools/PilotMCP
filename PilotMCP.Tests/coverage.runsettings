@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Параметры сбора покрытия кода для unit-тестов (используется в CI).
+  Чистые unit-тесты линкуют исходники PilotMCP в сборку тестового проекта, поэтому
+  IncludeTestAssembly=true обязателен: без него coverlet не находит сборок для замера
+  и отчёт получается пустым. Файлы самих тестов исключены — в отчёт попадает только код продукта.
+-->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <IncludeTestAssembly>true</IncludeTestAssembly>
+          <ExcludeByFile>**/PilotMCP.Tests/**/*.cs,**/obj/**/*.cs,**/Microsoft.NET.Test.Sdk.Program.cs</ExcludeByFile>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

@@ -25,7 +25,26 @@ jobs:
 
       # Интеграционные тесты (Category=Integration) требуют живой сервер Pilot — в CI только unit-тесты
       - name: Unit tests
-        run: dotnet test PilotMCP.slnx -c Debug --no-build --nologo --filter "Category!=Integration" --logger "trx;LogFileName=unit.trx"
+        run: >
+          dotnet test PilotMCP.slnx -c Debug --no-build --nologo
+          --filter "Category!=Integration"
+          --settings PilotMCP.Tests/coverage.runsettings
+          --collect "XPlat Code Coverage"
+          --logger "trx;LogFileName=unit.trx"
+
+      - name: Check coverage report
+        shell: pwsh
+        run: |
+          $reports = Get-ChildItem -Path PilotMCP.Tests/TestResults -Recurse -Filter coverage.cobertura.xml
+          if (-not $reports) { throw "Cobertura report not found" }
+          $lines = 0
+          foreach ($report in $reports) {
+            [xml]$xml = Get-Content -Raw $report.FullName
+            $valid = [int]$xml.coverage.'lines-valid'
+            if ($valid -le 0) { throw "Cobertura report $($report.FullName) is empty" }
+            $lines += $valid
+          }
+          Write-Host "Coverage report is non-empty: $lines coverable lines"
 
       - name: Upload test results
         if: always()
@@ -33,3 +52,11 @@ jobs:
         with:
           name: test-results
           path: "**/TestResults/*.trx"
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: "**/TestResults/**/coverage.cobertura.xml"
+          if-no-files-found: error
